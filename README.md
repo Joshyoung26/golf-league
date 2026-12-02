@@ -16,6 +16,14 @@ The site runs on Render's free plan. That plan sleeps after a quiet stretch and 
 
 Render asks for `LEAGUE_GITHUB_TOKEN`. On GitHub, open Settings, Developer settings, Fine-grained tokens, and generate a token. Limit it to the `golf-league-data` repo, with Contents set to Read and write. Paste that token into Render. Do not put the token in this repo, and do not make `golf-league-data` public. It holds password hashes. There is no email reset.
 
+## On a phone
+
+Open the site in the phone's browser, then add it to the home screen. It opens full screen, like an app. The scores stay on the website. There is no store download.
+
+On an iPhone, use Safari. Tap Share, then Add to Home Screen.
+
+On an Android phone, use Chrome. Tap Add to home screen, or the button on the page when Chrome offers it.
+
 ## Run it on this computer
 
 Double-click `start.bat`, or from this folder:

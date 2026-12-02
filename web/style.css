@@ -16,6 +16,11 @@
 
 body {
   margin: 0;
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
   background:
     radial-gradient(1200px 400px at 10% -10%, #efe4cf 0%, transparent 50%),
     var(--paper);
@@ -317,6 +322,34 @@ footer {
   margin-top: 28px;
   color: var(--muted);
   font-size: 13px;
+}
+
+#install[hidden] { display: none; }
+
+#install {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: 22px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+#install p {
+  margin: 0;
+  flex: 1 1 180px;
+}
+
+#install .link {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 10px 4px;
+  font: 15px/1 "Segoe UI", sans-serif;
+  cursor: pointer;
 }
 
 @media (max-width: 640px) {

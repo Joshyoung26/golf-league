@@ -36,6 +36,15 @@ class Client:
         conn.close()
         return status, raw, location
 
+    def body(self, path: str) -> tuple[int, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        raw = resp.read()
+        status = resp.status
+        conn.close()
+        return status, raw
+
     def follow(self, method: str, path: str, form: dict | None = None):
         seen = 0
         while seen < 5:
@@ -138,6 +147,27 @@ class PageTests(unittest.TestCase):
             {"csrf": csrf_of(page), "name": "Golfer 8", "password": "fairway1"},
         )
         self.assertEqual(self.league.player_count(), 8)
+
+    def test_the_home_screen_app_is_served(self):
+        client = Client(self.port)
+        status, page = client.follow("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn('rel="manifest"', page)
+        self.assertIn('apple-mobile-web-app-capable', page)
+        self.assertIn('serviceWorker.register("/sw.js")', page)
+        self.assertIn("Add to Home Screen", page)
+        status, manifest, _location = client.go("GET", "/manifest.webmanifest")
+        self.assertEqual(status, 200)
+        self.assertIn('"display": "standalone"', manifest)
+        self.assertIn("/icon-192.png", manifest)
+        self.assertIn("/icon-512.png", manifest)
+        status, script, _location = client.go("GET", "/sw.js")
+        self.assertEqual(status, 200)
+        self.assertIn("fetch", script)
+        for path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
+            status, body = client.body(path)
+            self.assertEqual(status, 200, path)
+            self.assertTrue(body.startswith(b"\x89PNG"), path)
 
 
 if __name__ == "__main__":

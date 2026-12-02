@@ -135,11 +135,16 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1d4734">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="League">
 <title>{esc(title)}</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 </head>
 <body>
 <div class="wrap">
@@ -155,8 +160,52 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
 </header>
 {banner}
 {body}
+<div id="install" hidden>
+  <p id="install-text">Add League to your home screen. It opens like an app.</p>
+  <button type="button" id="install-go" class="primary">Add to home screen</button>
+  <button type="button" id="install-hide" class="link">Not now</button>
+</div>
 <footer>{'Each golfer signs in and posts their own score. After a quiet stretch, the first open can take a minute.' if hosted() else 'Scores stay on the computer that is running this page. Phones on the same Wi-Fi can open the address printed in the console.'}</footer>
 </div>
+<script>
+(function () {{
+  var box = document.getElementById("install");
+  var text = document.getElementById("install-text");
+  var go = document.getElementById("install-go");
+  var standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+  if (!box || standalone || localStorage.getItem("league-install") === "hide") {{
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+    return;
+  }}
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  document.getElementById("install-hide").addEventListener("click", function () {{
+    localStorage.setItem("league-install", "hide");
+    box.hidden = true;
+  }});
+  window.addEventListener("beforeinstallprompt", function (event) {{
+    if (ios) return;
+    event.preventDefault();
+    box._prompt = event;
+    text.textContent = "Add League to your home screen. It opens like an app.";
+    go.hidden = false;
+    box.hidden = false;
+  }});
+  go.addEventListener("click", function () {{
+    if (!box._prompt) return;
+    box._prompt.prompt();
+    box._prompt.userChoice.then(function () {{
+      box.hidden = true;
+      box._prompt = null;
+    }});
+  }});
+  if (ios) {{
+    text.textContent = "In Safari, tap Share, then Add to Home Screen.";
+    go.hidden = true;
+    box.hidden = false;
+  }}
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+}})();
+</script>
 </body>
 </html>
 """
@@ -381,6 +430,18 @@ class App:
             return
         if path == "/manifest.webmanifest":
             self.file(handler, ROOT / "web" / "manifest.webmanifest", "application/manifest+json")
+            return
+        if path == "/sw.js":
+            self.file(handler, ROOT / "web" / "sw.js", "text/javascript; charset=utf-8", "no-cache")
+            return
+        if path == "/icon-192.png":
+            self.file(handler, ROOT / "web" / "icon-192.png", "image/png")
+            return
+        if path == "/icon-512.png":
+            self.file(handler, ROOT / "web" / "icon-512.png", "image/png")
+            return
+        if path == "/apple-touch-icon.png":
+            self.file(handler, ROOT / "web" / "apple-touch-icon.png", "image/png")
             return
         user, session = self.user(handler)
         query = parse_qs(urlparse(handler.path).query)
@@ -674,11 +735,12 @@ class App:
         handler.end_headers()
         handler.wfile.write(payload)
 
-    def file(self, handler, path: Path, content_type: str):
+    def file(self, handler, path: Path, content_type: str, cache: str = "public, max-age=86400"):
         data = path.read_bytes()
         handler.send_response(200)
         handler.send_header("Content-Type", content_type)
         handler.send_header("Content-Length", str(len(data)))
+        handler.send_header("Cache-Control", cache)
         handler.end_headers()
         handler.wfile.write(data)
 
