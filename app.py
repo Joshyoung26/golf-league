@@ -1,0 +1,564 @@
+"""Golf league site. Run: python app.py
+
+Seven golfers, ten weeks. Each golfer creates a password and posts
+their own score. The card is on this computer.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import socket
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from scoring import MAX_PLAYERS, WEEKS, format_average, format_points, standings
+from store import League, LeagueError, clean_name, clean_score
+
+ROOT = Path(__file__).resolve().parent
+COOKIE = "league"
+ERRORS = {
+    "login": "That name and password do not match.",
+    "full": "The league already has 7 golfers.",
+    "name": "Use a name, 2 to 40 characters.",
+    "taken": "That name is already in the league.",
+    "password": "Use a password of 8 to 80 characters.",
+    "score": "Enter a score from 30 to 200.",
+    "week": "Pick a week from 1 to 10.",
+    "csrf": "The page expired. Try that again.",
+    "auth": "Log in to post a score.",
+}
+
+
+def esc(value) -> str:
+    text = "" if value is None else str(value)
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def same(left, right) -> bool:
+    left = "" if left is None else str(left)
+    right = "" if right is None else str(right)
+    if len(left) != len(right):
+        return False
+    return hmac.compare_digest(left, right)
+
+
+def sign(secret: bytes, payload: dict) -> str:
+    body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
+    sig = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
+    return f"{body}.{sig}"
+
+
+def unsign(secret: bytes, token: str) -> dict | None:
+    if not token or "." not in token:
+        return None
+    body, sig = token.rsplit(".", 1)
+    expected = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
+    if len(expected) != len(sig) or not hmac.compare_digest(expected, sig):
+        return None
+    pad = "=" * (-len(body) % 4)
+    try:
+        data = json.loads(base64.urlsafe_b64decode(body + pad))
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict) or int(data.get("exp", 0)) < time.time():
+        return None
+    return data
+
+
+def lan_ip() -> str:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        sock.close()
+
+
+def first_port(start: int) -> int:
+    for port in range(start, start + 20):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("0.0.0.0", port))
+        except OSError:
+            continue
+        else:
+            return port
+        finally:
+            sock.close()
+    raise SystemExit("No free port from 8780.")
+
+
+def hosted() -> bool:
+    return os.environ.get("RENDER") == "true"
+
+
+def cookie_suffix() -> str:
+    if hosted():
+        return "; Secure"
+    return ""
+
+
+def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) -> bytes:
+    who = ""
+    if user:
+        who = (
+            f'<a href="/enter">My scores</a>'
+            f'<form method="post" action="/logout"><button class="link" type="submit">Log out</button></form>'
+        )
+    else:
+        who = '<a href="/login">Log in</a>'
+    banner = ""
+    if notice:
+        kind = "warn" if warn else ""
+        banner = f'<p class="banner {kind}">{esc(notice)}</p>'
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d4734">
+<title>{esc(title)}</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div>
+    <p class="eyebrow">Ten weeks</p>
+    <h1>Golf League</h1>
+  </div>
+  <nav>
+    <a href="/">Card</a>
+    {who}
+  </nav>
+</header>
+{banner}
+{body}
+<footer>{'Each golfer signs in and posts their own score.' if hosted() else 'Scores stay on the computer that is running this page. Phones on the same Wi-Fi can open the address printed in the console.'}</footer>
+</div>
+</body>
+</html>
+"""
+    return html.encode("utf-8")
+
+
+def board_html(rows: list[dict], user: dict | None, count: int) -> str:
+    best = {}
+    for week in WEEKS:
+        posted = [row["scores"][week] for row in rows if row["scores"][week] is not None]
+        if posted:
+            best[week] = min(posted)
+    cards = []
+    for row in rows:
+        mine = " mine" if user and user["id"] == row["id"] else ""
+        cells = []
+        for week in WEEKS:
+            strokes = row["scores"][week]
+            shown = "·" if strokes is None else str(strokes)
+            classes = []
+            if strokes is not None and strokes == best.get(week):
+                classes.append("best")
+            if row["met"].get(week):
+                classes.append("met")
+            cells.append(
+                f'<li><span class="wk">{week}</span><span class="{" ".join(classes)}">{shown}</span></li>'
+            )
+        prior_cells = []
+        for slot in WEEKS:
+            prior = row["priors"][slot]
+            prior_shown = "·" if prior is None else str(prior)
+            prior_cells.append(f'<li><span class="wk">{slot}</span><span>{prior_shown}</span></li>')
+        cards.append(
+            f'''<article class="golfer{mine}">
+  <div class="head"><p class="rank">#{row["rank"]}</p><h2>{esc(row["name"])}</h2></div>
+  <div class="stats">
+    <div><b>{format_points(row["points"])}</b><span>points</span></div>
+    <div><b>{format_average(row["average"])}</b><span>average</span></div>
+  </div>
+  <p class="note">{esc(row["average_note"])}{"" if row["rounds"] == 0 else f' {row["rounds"]} posted. {format_points(row["match_points"])} from matches, {format_points(row["average_points"])} for the average.'}</p>
+  <p class="year">Last year</p>
+  <ol class="weeks prior">{"".join(prior_cells)}</ol>
+  <p class="year">This year</p>
+  <ol class="weeks">{"".join(cells)}</ol>
+</article>'''
+        )
+    if not cards:
+        cards.append('<div class="empty"><p>The card is empty. The first golfer can create a password, enter last year, and post week 1.</p></div>')
+    return f'''
+<p class="rules"><details>
+<summary>{count} of {MAX_PLAYERS} golfers. How scoring works.</summary>
+<p>The starting average is 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
+<p>Each score you post this year pushes the oldest score off. The average on the card is the middle 8 of the most recent 10. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
+<p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
+</details></p>
+<div class="board">{"".join(cards)}</div>
+'''
+
+
+def login_html(count: int, csrf: str) -> str:
+    join = ""
+    if count >= MAX_PLAYERS:
+        join = '<div class="card"><h3>The league is full</h3><p>All 7 golfers have a password. Log in to post your score.</p></div>'
+    else:
+        join = f'''<form class="card" method="post" action="/join">
+  <h3>Create your password</h3>
+  <p class="note">{count} of {MAX_PLAYERS} spots taken. This name is how the card lists you.</p>
+  <input type="hidden" name="csrf" value="{esc(csrf)}">
+  <label>Name<input name="name" autocomplete="username" required></label>
+  <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
+  <button class="primary" type="submit">Join the league</button>
+</form>'''
+    return f'''<div class="panel two">
+{join}
+<form class="card" method="post" action="/login">
+  <h3>Log in</h3>
+  <p class="note">Post last year's 10 scores, then your own score each week.</p>
+  <input type="hidden" name="csrf" value="{esc(csrf)}">
+  <label>Name<input name="name" autocomplete="username" required></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary" type="submit">Log in</button>
+</form>
+</div>'''
+
+
+def enter_html(user: dict, scores: dict, priors: dict, csrf: str) -> str:
+    prior_fields = []
+    for slot in WEEKS:
+        current = priors.get((user["id"], slot))
+        value = "" if current is None else str(current)
+        prior_fields.append(
+            f'''<li>
+  <label>{slot}<input name="s{slot}" inputmode="numeric" value="{esc(value)}" aria-label="Last year score {slot}"></label>
+</li>'''
+        )
+    rows = []
+    for week in WEEKS:
+        current = scores.get((user["id"], week))
+        value = "" if current is None else str(current)
+        rows.append(
+            f'''<li>
+  <form class="week" method="post" action="/score">
+    <span>Week {week}</span>
+    <input name="strokes" inputmode="numeric" value="{esc(value)}" placeholder="Score" aria-label="Week {week} score">
+    <input type="hidden" name="csrf" value="{esc(csrf)}">
+    <input type="hidden" name="week" value="{week}">
+    <button class="save" type="submit">Save</button>
+  </form>
+</li>'''
+        )
+    return f'''<section class="score-list">
+  <h3>{esc(user["name"])}</h3>
+  <h3>Last year</h3>
+  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out, and the middle 8 is the starting average. Each week this year, the oldest score drops off. Leave a box empty to clear it.</p>
+  <form method="post" action="/prior">
+    <input type="hidden" name="csrf" value="{esc(csrf)}">
+    <ol class="prior-entry">{"".join(prior_fields)}</ol>
+    <button class="primary" type="submit">Save last year</button>
+  </form>
+</section>
+<section class="score-list">
+  <h3>This year</h3>
+  <p class="note">Enter the gross score for the week. A score at the average you carried in, or lower, is worth a point. Saving again replaces your number. You cannot change anyone else's card.</p>
+  <ol>{"".join(rows)}</ol>
+</section>'''
+
+
+class App:
+    def __init__(self, league: League, secret: bytes):
+        self.league = league
+        self.secret = secret
+
+    def handler(self):
+        app = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                app.get(self)
+
+            def do_POST(self):
+                app.post(self)
+
+            def log_message(self, fmt, *args):
+                print("[league]", self.address_string(), fmt % args)
+
+        return Handler
+
+    def get(self, handler: BaseHTTPRequestHandler):
+        path = urlparse(handler.path).path
+        if path == "/health":
+            body = b"ok"
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/plain; charset=utf-8")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.end_headers()
+            handler.wfile.write(body)
+            return
+        if path == "/style.css":
+            self.file(handler, ROOT / "web" / "style.css", "text/css; charset=utf-8")
+            return
+        if path == "/manifest.webmanifest":
+            self.file(handler, ROOT / "web" / "manifest.webmanifest", "application/manifest+json")
+            return
+        user, session = self.user(handler)
+        query = parse_qs(urlparse(handler.path).query)
+        notice, warn = self.notice(query)
+        if path == "/":
+            body = board_html(
+                standings(self.league.players(), self.league.scores(), self.league.priors()),
+                user,
+                self.league.player_count(),
+            )
+            self.html(handler, "Golf League", body, user, notice, warn)
+            return
+        if path == "/login":
+            if user:
+                self.redirect(handler, "/")
+                return
+            guest = session or self.guest_session()
+            if session is None:
+                query = urlparse(handler.path).query
+                target = "/login" + (("?" + query) if query else "")
+                self.set_session(handler, guest, redirect=target)
+                return
+            body = login_html(self.league.player_count(), guest["csrf"])
+            self.html(handler, "Log in", body, None, notice, warn, session=guest)
+            return
+        if path == "/enter":
+            if not user:
+                self.redirect(handler, "/login?err=auth")
+                return
+            body = enter_html(user, self.league.scores(), self.league.priors(), session["csrf"])
+            saved = (query.get("saved") or [""])[0]
+            if saved == "prior":
+                notice = "Last year's scores saved."
+                warn = False
+            elif saved.isdigit():
+                notice = f"Week {int(saved)} saved."
+                warn = False
+            self.html(handler, "My scores", body, user, notice, warn)
+            return
+        self.html(handler, "Not found", "<p>That page is not on the card.</p>", user, "", False, status=404)
+
+    def post(self, handler: BaseHTTPRequestHandler):
+        path = urlparse(handler.path).path
+        form = self.form(handler)
+        user, session = self.user(handler)
+        if path == "/logout":
+            self.clear_session(handler)
+            return
+        token = form.get("csrf", "")
+        if not session or not same(session.get("csrf", ""), token):
+            self.redirect(handler, "/login?err=csrf")
+            return
+        if path == "/join":
+            self.join(handler, form, session)
+            return
+        if path == "/login":
+            self.login(handler, form)
+            return
+        if path == "/score":
+            if not user:
+                self.redirect(handler, "/login?err=auth")
+                return
+            self.score(handler, user, form)
+            return
+        if path == "/prior":
+            if not user:
+                self.redirect(handler, "/login?err=auth")
+                return
+            self.priors(handler, user, form)
+            return
+        self.redirect(handler, "/")
+
+    def join(self, handler, form, session):
+        try:
+            name = clean_name(form.get("name", ""))
+        except ValueError:
+            self.redirect(handler, "/login?err=name")
+            return
+        password = form.get("password", "")
+        try:
+            user = self.league.add_player(name, password)
+        except ValueError:
+            self.redirect(handler, "/login?err=password")
+            return
+        except LeagueError as exc:
+            code = "taken" if "already" in str(exc) else "full"
+            self.redirect(handler, f"/login?err={code}")
+            return
+        fresh = self.session_for(user["id"], session["csrf"])
+        self.set_session(handler, fresh, redirect="/enter")
+
+    def login(self, handler, form):
+        user = self.league.authenticate(form.get("name", ""), form.get("password", ""))
+        if not user:
+            self.redirect(handler, "/login?err=login")
+            return
+        fresh = self.session_for(user["id"])
+        self.set_session(handler, fresh, redirect="/enter")
+
+    def score(self, handler, user, form):
+        try:
+            week = int(form.get("week", ""))
+            if not 1 <= week <= 10:
+                raise ValueError
+        except ValueError:
+            self.redirect(handler, "/enter?err=week")
+            return
+        try:
+            strokes = clean_score(form.get("strokes", ""))
+            self.league.save_score(user["id"], week, strokes)
+        except ValueError:
+            self.redirect(handler, "/enter?err=score")
+            return
+        except LeagueError:
+            self.redirect(handler, "/login?err=auth")
+            return
+        self.redirect(handler, f"/enter?saved={week}")
+
+    def priors(self, handler, user, form):
+        slots = {}
+        try:
+            for slot in range(1, 11):
+                raw = form.get(f"s{slot}", "")
+                slots[slot] = None if str(raw).strip() == "" else clean_score(raw)
+            self.league.save_priors(user["id"], slots)
+        except ValueError:
+            self.redirect(handler, "/enter?err=score")
+            return
+        except LeagueError:
+            self.redirect(handler, "/login?err=auth")
+            return
+        self.redirect(handler, "/enter?saved=prior")
+
+    def notice(self, query) -> tuple[str, bool]:
+        code = (query.get("err") or [""])[0]
+        if code in ERRORS:
+            return ERRORS[code], True
+        return "", False
+
+    def user(self, handler):
+        session = self.read_session(handler)
+        if not session or "id" not in session:
+            return None, session
+        person = self.league.player(int(session["id"]))
+        if person is None:
+            return None, None
+        return person, session
+
+    def guest_session(self) -> dict:
+        return {"csrf": secrets.token_hex(16), "exp": int(time.time()) + 3600}
+
+    def session_for(self, player_id: int, csrf: str | None = None) -> dict:
+        return {
+            "id": player_id,
+            "csrf": csrf or secrets.token_hex(16),
+            "exp": int(time.time()) + 30 * 24 * 3600,
+        }
+
+    def read_session(self, handler) -> dict | None:
+        raw = handler.headers.get("Cookie", "")
+        token = ""
+        for part in raw.split(";"):
+            part = part.strip()
+            if part.startswith(COOKIE + "="):
+                token = part.split("=", 1)[1]
+        return unsign(self.secret, token)
+
+    def set_session(self, handler, session: dict, redirect: str):
+        token = sign(self.secret, session)
+        handler.send_response(303)
+        handler.send_header("Location", redirect)
+        handler.send_header("Set-Cookie", f"{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{cookie_suffix()}")
+        handler.end_headers()
+
+    def clear_session(self, handler):
+        handler.send_response(303)
+        handler.send_header("Location", "/")
+        handler.send_header("Set-Cookie", f"{COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{cookie_suffix()}")
+        handler.end_headers()
+
+    def html(self, handler, title, body, user, notice, warn, status=200, session=None):
+        payload = layout(title, body, user, notice, warn)
+        handler.send_response(status)
+        handler.send_header("Content-Type", "text/html; charset=utf-8")
+        handler.send_header("Content-Length", str(len(payload)))
+        if session is not None and "id" not in session:
+            token = sign(self.secret, session)
+            handler.send_header("Set-Cookie", f"{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{cookie_suffix()}")
+        handler.end_headers()
+        handler.wfile.write(payload)
+
+    def file(self, handler, path: Path, content_type: str):
+        data = path.read_bytes()
+        handler.send_response(200)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    def form(self, handler) -> dict:
+        length = int(handler.headers.get("Content-Length", "0") or 0)
+        if length > 20000:
+            return {}
+        raw = handler.rfile.read(length).decode("utf-8", "replace")
+        parsed = parse_qs(raw, keep_blank_values=True)
+        return {key: values[0] for key, values in parsed.items()}
+
+    def redirect(self, handler, location: str):
+        handler.send_response(303)
+        handler.send_header("Location", location)
+        handler.end_headers()
+
+
+def listen_port() -> int:
+    raw = os.environ.get("PORT", "").strip()
+    if not raw:
+        return first_port(8780)
+    try:
+        port = int(raw)
+    except ValueError:
+        raise SystemExit("PORT has to be a number.")
+    if not 1 <= port <= 65535:
+        raise SystemExit("PORT has to be a number.")
+    return port
+
+
+def main():
+    data = Path(os.environ["LEAGUE_DATA"]) if os.environ.get("LEAGUE_DATA") else ROOT / "data"
+    data.mkdir(exist_ok=True)
+    secret_path = data / "secret.key"
+    if secret_path.exists():
+        secret = secret_path.read_bytes()
+    else:
+        secret = os.urandom(32)
+        secret_path.write_bytes(secret)
+    league = League(data / "league.sqlite")
+    port = listen_port()
+    server = ThreadingHTTPServer(("0.0.0.0", port), App(league, secret).handler())
+    if hosted():
+        print(f"Golf league is listening on port {port}")
+    else:
+        print(f"Golf league is at http://127.0.0.1:{port}")
+        print(f"On this Wi-Fi, phones can use http://{lan_ip()}:{port}")
+        print("Close this window to stop it.")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

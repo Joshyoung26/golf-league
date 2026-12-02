@@ -1,0 +1,323 @@
+:root {
+  --paper: #f3ecdf;
+  --card: #fffaf3;
+  --ink: #1c241c;
+  --muted: #5d675e;
+  --green: #1d4734;
+  --green-2: #2f6a4a;
+  --line: #e2d6c4;
+  --best: #8c3d22;
+  --mine: #e7f0e6;
+  --warn: #7a2e24;
+  --ok: #1d4734;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 400px at 10% -10%, #efe4cf 0%, transparent 50%),
+    var(--paper);
+  color: var(--ink);
+  font: 17px/1.45 "Segoe UI", "Avenir Next", sans-serif;
+}
+
+a { color: var(--green); }
+
+.wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 28px 18px 64px;
+}
+
+header.top {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 22px;
+}
+
+.eyebrow {
+  margin: 0;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: var(--green-2);
+}
+
+h1 {
+  margin: 2px 0 0;
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-weight: 600;
+  font-size: 40px;
+  letter-spacing: -0.03em;
+}
+
+nav {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font-size: 15px;
+}
+
+nav form {
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+
+nav a, button.link {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+}
+
+button.link {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.banner {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  padding: 10px 14px;
+  margin: 0 0 18px;
+}
+
+.banner.warn { border-left-color: var(--warn); }
+
+.rules {
+  margin: 0 0 18px;
+  color: var(--muted);
+}
+
+.rules summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.board {
+  display: grid;
+  gap: 12px;
+}
+
+article.golfer {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 14px 12px;
+  box-shadow: 0 1px 0 rgba(28, 36, 28, 0.04);
+}
+
+article.golfer.mine {
+  background: var(--mine);
+  border-color: #b7cdb4;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.rank {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+h2 {
+  margin: 0;
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.stats {
+  display: flex;
+  gap: 18px;
+  margin: 8px 0 4px;
+}
+
+.stats b {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+.stats span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.note {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+ol.weeks {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+ol.weeks li {
+  background: #f6f1e7;
+  border-radius: 8px;
+  text-align: center;
+  padding: 6px 0 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+article.mine ol.weeks li { background: #f7fbf6; }
+
+ol.weeks .wk {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+ol.weeks .best { color: var(--best); font-weight: 700; }
+
+ol.weeks .met {
+  text-decoration: underline;
+  text-decoration-color: var(--green-2);
+  text-underline-offset: 2px;
+}
+
+.empty {
+  background: var(--card);
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  padding: 22px;
+}
+
+.panel {
+  display: grid;
+  gap: 14px;
+}
+
+@media (min-width: 800px) {
+  .panel.two { grid-template-columns: 1fr 1fr; align-items: start; }
+}
+
+form.card, .score-list {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+label {
+  display: block;
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid #d9cdb8;
+  border-radius: 10px;
+  background: #fff;
+  font: 18px/1.2 "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+
+button.save, button.primary {
+  background: var(--green);
+  color: white;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 16px;
+  font: 15px/1 "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.score-list ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.score-list li { padding: 0; border: 0; display: block; }
+
+.score-list form.week {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.score-list li:first-child form.week { border-top: 0; }
+
+.score-list input {
+  margin: 0;
+  padding: 8px 10px;
+}
+
+.score-list + .score-list { margin-top: 14px; }
+
+ol.prior-entry {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+ol.prior-entry label { margin: 0; font-size: 12px; }
+
+p.year {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h3 {
+  margin: 0 0 8px;
+  font-family: Georgia, serif;
+  font-size: 22px;
+}
+
+footer {
+  margin-top: 28px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  header.top {
+    flex-wrap: wrap;
+    align-items: start;
+  }
+
+  h1 { font-size: 32px; }
+
+  ol.weeks {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 800px) {
+  ol.prior-entry { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+}

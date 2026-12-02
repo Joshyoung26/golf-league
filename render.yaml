@@ -1,0 +1,20 @@
+# Scores and password hashes live on the disk. A free Render instance
+# has no disk, so a restart would wipe the card.
+services:
+  - type: web
+    name: golf-league
+    runtime: python
+    plan: starter
+    numInstances: 1
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: LEAGUE_DATA
+        value: /var/data
+    disk:
+      name: league-data
+      mountPath: /var/data
+      sizeGB: 1
