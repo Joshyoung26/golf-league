@@ -43,9 +43,10 @@ class LeagueError(Exception):
 
 
 class League:
-    def __init__(self, path):
+    def __init__(self, path, on_save=None):
         self.path = str(path)
         self._lock = threading.Lock()
+        self.on_save = on_save
         with self._db() as conn:
             conn.executescript(
                 """
@@ -80,7 +81,7 @@ class League:
         return conn
 
     @contextmanager
-    def _db(self):
+    def _db(self, save=False):
         with self._lock:
             conn = self._connect()
             try:
@@ -91,6 +92,8 @@ class League:
                 raise
             finally:
                 conn.close()
+            if save and self.on_save:
+                self.on_save()
 
     def player_count(self) -> int:
         with self._db() as conn:
@@ -120,7 +123,7 @@ class League:
         salt = os.urandom(16)
         digest = _hash(password, salt)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._db() as conn:
+        with self._db(save=True) as conn:
             count = int(conn.execute("SELECT COUNT(*) FROM players").fetchone()[0])
             if count >= MAX_PLAYERS:
                 raise LeagueError("The league already has 7 golfers.")
@@ -170,7 +173,7 @@ class League:
             else:
                 cleaned[slot] = clean_score(raw)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._db() as conn:
+        with self._db(save=True) as conn:
             owner = conn.execute("SELECT id FROM players WHERE id = ?", (player_id,)).fetchone()
             if owner is None:
                 raise LeagueError("Log in again.")
@@ -199,7 +202,7 @@ class League:
         if not 1 <= week <= 10:
             raise ValueError("Pick a week from 1 to 10.")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._db() as conn:
+        with self._db(save=True) as conn:
             owner = conn.execute("SELECT id FROM players WHERE id = ?", (player_id,)).fetchone()
             if owner is None:
                 raise LeagueError("Log in again.")

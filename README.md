@@ -10,11 +10,11 @@ Each week a golfer plays a match against every other golfer who posted a score. 
 
 ## Host it
 
-The site is meant to run on Render, from this GitHub repo. `render.yaml` describes the service.
+The site runs on Render's free plan. That plan sleeps after a quiet stretch and forgets its own files, so the card is stored in the private repo `Joshyoung26/golf-league-data`. The first open after a sleep can take a minute. The scores stay.
 
-Render's free instance forgets files whenever it restarts, and the scores live in a file. The blueprint uses the smallest always-on instance and a 1 GB disk so the card stays. On Render's published prices that is $7 a month for the instance and $0.25 a month for the disk.
+`render.yaml` is the blueprint. In Render, choose **New**, then **Blueprint**, and pick `Joshyoung26/golf-league`.
 
-In the Render dashboard, choose **New**, then **Blueprint**, and pick this repo. Render reads `render.yaml`. The first time the service starts it creates an empty card. There is no email reset. Keep the disk.
+Render asks for `LEAGUE_GITHUB_TOKEN`. On GitHub, open Settings, Developer settings, Fine-grained tokens, and generate a token. Limit it to the `golf-league-data` repo, with Contents set to Read and write. Paste that token into Render. Do not put the token in this repo, and do not make `golf-league-data` public. It holds password hashes. There is no email reset.
 
 ## Run it on this computer
 

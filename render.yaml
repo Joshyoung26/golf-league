@@ -1,20 +1,17 @@
-# Scores and password hashes live on the disk. A free Render instance
-# has no disk, so a restart would wipe the card.
+# Render's free instance sleeps and forgets its own files. The card is
+# stored in a private GitHub repo. Paste LEAGUE_GITHUB_TOKEN when Render asks.
 services:
   - type: web
     name: golf-league
     runtime: python
-    plan: starter
-    numInstances: 1
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.10"
-      - key: LEAGUE_DATA
-        value: /var/data
-    disk:
-      name: league-data
-      mountPath: /var/data
-      sizeGB: 1
+      - key: LEAGUE_GITHUB_REPO
+        value: Joshyoung26/golf-league-data
+      - key: LEAGUE_GITHUB_TOKEN
+        sync: false

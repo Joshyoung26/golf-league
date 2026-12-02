@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from backup import BackupError, configured, restore, save
 from scoring import MAX_PLAYERS, WEEKS, format_average, format_points, standings
 from store import League, LeagueError, clean_name, clean_score
 
@@ -33,6 +34,7 @@ ERRORS = {
     "week": "Pick a week from 1 to 10.",
     "csrf": "The page expired. Try that again.",
     "auth": "Log in to post a score.",
+    "stored": "Storage did not take that change. Try it again.",
 }
 
 
@@ -149,7 +151,7 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
 </header>
 {banner}
 {body}
-<footer>{'Each golfer signs in and posts their own score.' if hosted() else 'Scores stay on the computer that is running this page. Phones on the same Wi-Fi can open the address printed in the console.'}</footer>
+<footer>{'Each golfer signs in and posts their own score. After a quiet stretch, the first open can take a minute.' if hosted() else 'Scores stay on the computer that is running this page. Phones on the same Wi-Fi can open the address printed in the console.'}</footer>
 </div>
 </body>
 </html>
@@ -397,6 +399,9 @@ class App:
         except ValueError:
             self.redirect(handler, "/login?err=password")
             return
+        except BackupError:
+            self.redirect(handler, "/login?err=stored")
+            return
         except LeagueError as exc:
             code = "taken" if "already" in str(exc) else "full"
             self.redirect(handler, f"/login?err={code}")
@@ -423,6 +428,9 @@ class App:
         try:
             strokes = clean_score(form.get("strokes", ""))
             self.league.save_score(user["id"], week, strokes)
+        except BackupError:
+            self.redirect(handler, "/enter?err=stored")
+            return
         except ValueError:
             self.redirect(handler, "/enter?err=score")
             return
@@ -438,6 +446,9 @@ class App:
                 raw = form.get(f"s{slot}", "")
                 slots[slot] = None if str(raw).strip() == "" else clean_score(raw)
             self.league.save_priors(user["id"], slots)
+        except BackupError:
+            self.redirect(handler, "/enter?err=stored")
+            return
         except ValueError:
             self.redirect(handler, "/enter?err=score")
             return
@@ -542,13 +553,21 @@ def listen_port() -> int:
 def main():
     data = Path(os.environ["LEAGUE_DATA"]) if os.environ.get("LEAGUE_DATA") else ROOT / "data"
     data.mkdir(exist_ok=True)
+    if configured():
+        restore(data)
     secret_path = data / "secret.key"
     if secret_path.exists():
         secret = secret_path.read_bytes()
     else:
         secret = os.urandom(32)
         secret_path.write_bytes(secret)
-    league = League(data / "league.sqlite")
+
+    def publish():
+        save(data)
+
+    league = League(data / "league.sqlite", on_save=publish if configured() else None)
+    if configured():
+        publish()
     port = listen_port()
     server = ThreadingHTTPServer(("0.0.0.0", port), App(league, secret).handler())
     if hosted():
