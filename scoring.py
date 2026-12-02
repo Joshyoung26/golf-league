@@ -12,7 +12,6 @@ average carried into that week is one more point. A missed week is zero.
 from __future__ import annotations
 
 WEEKS = list(range(1, 11))
-MAX_PLAYERS = 7
 
 
 def adjusted_average(strokes: list[int]) -> tuple[float | None, str]:

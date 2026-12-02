@@ -1,7 +1,8 @@
 """Golf league site. Run: python app.py
 
-Seven golfers, ten weeks. Each golfer creates a password and posts
-their own score. The card is on this computer.
+Any number of golfers, ten weeks. Each golfer creates a password and
+posts their own score. The first golfer is the admin and can correct
+any score. The card is on this computer.
 """
 
 from __future__ import annotations
@@ -19,15 +20,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from backup import BackupError, configured, restore, save
-from scoring import MAX_PLAYERS, WEEKS, format_average, format_points, standings
+from scoring import WEEKS, format_average, format_points, standings
 from store import League, LeagueError, clean_name, clean_score
 
 ROOT = Path(__file__).resolve().parent
 COOKIE = "league"
 ERRORS = {
     "login": "That name and password do not match.",
-    "full": "The league already has 7 golfers.",
     "name": "Use a name, 2 to 40 characters.",
+    "admin": "Only the admin can change another golfer's score.",
+    "missing": "That golfer is not on the card.",
     "taken": "That name is already in the league.",
     "password": "Use a password of 8 to 80 characters.",
     "score": "Enter a score from 30 to 200.",
@@ -117,8 +119,10 @@ def cookie_suffix() -> str:
 def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) -> bytes:
     who = ""
     if user:
+        fix = '<a href="/enter#fix">Fix scores</a>' if user.get("admin") else ""
         who = (
             f'<a href="/enter">My scores</a>'
+            f"{fix}"
             f'<form method="post" action="/logout"><button class="link" type="submit">Log out</button></form>'
         )
     else:
@@ -200,10 +204,16 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 </article>'''
         )
     if not cards:
-        cards.append('<div class="empty"><p>The card is empty. The first golfer can create a password, enter last year, and post week 1.</p></div>')
+        cards.append('<div class="empty"><p>The card is empty. The first golfer can create a password, enter last year, and post week 1. That person is the admin and can correct any score.</p></div>')
+    if count == 1:
+        heading = "1 golfer. How scoring works."
+    elif count:
+        heading = f"{count} golfers. How scoring works."
+    else:
+        heading = "How scoring works."
     return f'''
 <p class="rules"><details>
-<summary>{count} of {MAX_PLAYERS} golfers. How scoring works.</summary>
+<summary>{heading}</summary>
 <p>The starting average is 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
 <p>Each score you post this year pushes the oldest score off. The average on the card is the middle 8 of the most recent 10. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
@@ -213,13 +223,12 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 
 
 def login_html(count: int, csrf: str) -> str:
-    join = ""
-    if count >= MAX_PLAYERS:
-        join = '<div class="card"><h3>The league is full</h3><p>All 7 golfers have a password. Log in to post your score.</p></div>'
-    else:
-        join = f'''<form class="card" method="post" action="/join">
+    note = "This name is how the card lists you."
+    if count == 0:
+        note = "This name is how the card lists you. The first golfer is the admin and can correct any score."
+    join = f'''<form class="card" method="post" action="/join">
   <h3>Create your password</h3>
-  <p class="note">{count} of {MAX_PLAYERS} spots taken. This name is how the card lists you.</p>
+  <p class="note">{note}</p>
   <input type="hidden" name="csrf" value="{esc(csrf)}">
   <label>Name<input name="name" autocomplete="username" required></label>
   <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
@@ -238,7 +247,63 @@ def login_html(count: int, csrf: str) -> str:
 </div>'''
 
 
-def enter_html(user: dict, scores: dict, priors: dict, csrf: str) -> str:
+def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, csrf: str) -> str:
+    options = []
+    for golfer in golfers:
+        mark = " selected" if golfer["id"] == selected["id"] else ""
+        options.append(f'<option value="{golfer["id"]}"{mark}>{esc(golfer["name"])}</option>')
+    prior_fields = []
+    for slot in WEEKS:
+        current = priors.get((selected["id"], slot))
+        value = "" if current is None else str(current)
+        prior_fields.append(
+            f'''<li>
+  <label>{slot}<input name="s{slot}" inputmode="numeric" value="{esc(value)}" aria-label="Fix last year {slot} for {esc(selected["name"])}"></label>
+</li>'''
+        )
+    rows = []
+    for week in WEEKS:
+        current = scores.get((selected["id"], week))
+        value = "" if current is None else str(current)
+        rows.append(
+            f'''<li>
+  <form class="week" method="post" action="/fix-score">
+    <span>Week {week}</span>
+    <input name="strokes" inputmode="numeric" value="{esc(value)}" placeholder="Score" aria-label="Fix week {week} for {esc(selected["name"])}">
+    <input type="hidden" name="csrf" value="{esc(csrf)}">
+    <input type="hidden" name="player" value="{selected["id"]}">
+    <input type="hidden" name="week" value="{week}">
+    <button class="save" type="submit">Save</button>
+  </form>
+</li>'''
+        )
+    return f'''<section class="score-list" id="fix">
+  <h3>Fix a score</h3>
+  <p class="note">You are the admin. Pick a golfer and correct a week or last year. Leave a week box empty and save it to take that score off the card. A blank last-year box clears that round.</p>
+  <form class="picker" method="get" action="/enter">
+    <label>Golfer<select name="golfer">{"".join(options)}</select></label>
+    <button class="primary" type="submit">Show this card</button>
+  </form>
+  <h3>Last year for {esc(selected["name"])}</h3>
+  <form method="post" action="/fix-prior">
+    <input type="hidden" name="csrf" value="{esc(csrf)}">
+    <input type="hidden" name="player" value="{selected["id"]}">
+    <ol class="prior-entry">{"".join(prior_fields)}</ol>
+    <button class="primary" type="submit">Save last year</button>
+  </form>
+  <h3>This year for {esc(selected["name"])}</h3>
+  <ol>{"".join(rows)}</ol>
+</section>'''
+
+
+def enter_html(
+    user: dict,
+    scores: dict,
+    priors: dict,
+    csrf: str,
+    golfers: list[dict] | None = None,
+    selected: dict | None = None,
+) -> str:
     prior_fields = []
     for slot in WEEKS:
         current = priors.get((user["id"], slot))
@@ -275,9 +340,10 @@ def enter_html(user: dict, scores: dict, priors: dict, csrf: str) -> str:
 </section>
 <section class="score-list">
   <h3>This year</h3>
-  <p class="note">Enter the gross score for the week. A score at the average you carried in, or lower, is worth a point. Saving again replaces your number. You cannot change anyone else's card.</p>
+  <p class="note">Enter the gross score for the week. A score at the average you carried in, or lower, is worth a point. Saving again replaces your number.</p>
   <ol>{"".join(rows)}</ol>
-</section>'''
+</section>
+{fix_html(golfers or [], selected or user, scores, priors, csrf) if user.get("admin") else ""}'''
 
 
 class App:
@@ -344,10 +410,16 @@ class App:
             if not user:
                 self.redirect(handler, "/login?err=auth")
                 return
-            body = enter_html(user, self.league.scores(), self.league.priors(), session["csrf"])
+            scores = self.league.scores()
+            priors = self.league.priors()
+            selected = self.selected_golfer(query, user) if user.get("admin") else user
+            body = enter_html(user, scores, priors, session["csrf"], self.league.players(), selected)
             saved = (query.get("saved") or [""])[0]
             if saved == "prior":
                 notice = "Last year's scores saved."
+                warn = False
+            elif saved.startswith("clear") and saved[5:].isdigit():
+                notice = f"Week {int(saved[5:])} taken off the card."
                 warn = False
             elif saved.isdigit():
                 notice = f"Week {int(saved)} saved."
@@ -385,6 +457,18 @@ class App:
                 return
             self.priors(handler, user, form)
             return
+        if path == "/fix-score":
+            if not user:
+                self.redirect(handler, "/login?err=auth")
+                return
+            self.fix_score(handler, user, form)
+            return
+        if path == "/fix-prior":
+            if not user:
+                self.redirect(handler, "/login?err=auth")
+                return
+            self.fix_prior(handler, user, form)
+            return
         self.redirect(handler, "/")
 
     def join(self, handler, form, session):
@@ -402,9 +486,8 @@ class App:
         except BackupError:
             self.redirect(handler, "/login?err=stored")
             return
-        except LeagueError as exc:
-            code = "taken" if "already" in str(exc) else "full"
-            self.redirect(handler, f"/login?err={code}")
+        except LeagueError:
+            self.redirect(handler, "/login?err=taken")
             return
         fresh = self.session_for(user["id"], session["csrf"])
         self.set_session(handler, fresh, redirect="/enter")
@@ -456,6 +539,82 @@ class App:
             self.redirect(handler, "/login?err=auth")
             return
         self.redirect(handler, "/enter?saved=prior")
+
+    def selected_golfer(self, query, user) -> dict:
+        raw = (query.get("golfer") or query.get("player") or [""])[0]
+        try:
+            player_id = int(raw)
+        except ValueError:
+            return user
+        person = self.league.player(player_id)
+        return person or user
+
+    def target_golfer(self, form) -> int | None:
+        try:
+            player_id = int(form.get("player", ""))
+        except ValueError:
+            return None
+        if self.league.player(player_id) is None:
+            return None
+        return player_id
+
+    def fix_score(self, handler, user, form):
+        if not user.get("admin"):
+            self.redirect(handler, "/enter?err=admin")
+            return
+        player_id = self.target_golfer(form)
+        if player_id is None:
+            self.redirect(handler, "/enter?err=missing")
+            return
+        try:
+            week = int(form.get("week", ""))
+            if not 1 <= week <= 10:
+                raise ValueError
+        except ValueError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=week")
+            return
+        raw = form.get("strokes", "")
+        try:
+            if str(raw).strip() == "":
+                self.league.clear_score(player_id, week)
+                self.redirect(handler, f"/enter?golfer={player_id}&saved=clear{week}")
+                return
+            self.league.save_score(player_id, week, clean_score(raw))
+        except BackupError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=stored")
+            return
+        except ValueError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=score")
+            return
+        except LeagueError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=missing")
+            return
+        self.redirect(handler, f"/enter?golfer={player_id}&saved={week}")
+
+    def fix_prior(self, handler, user, form):
+        if not user.get("admin"):
+            self.redirect(handler, "/enter?err=admin")
+            return
+        player_id = self.target_golfer(form)
+        if player_id is None:
+            self.redirect(handler, "/enter?err=missing")
+            return
+        slots = {}
+        try:
+            for slot in range(1, 11):
+                raw = form.get(f"s{slot}", "")
+                slots[slot] = None if str(raw).strip() == "" else clean_score(raw)
+            self.league.save_priors(player_id, slots)
+        except BackupError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=stored")
+            return
+        except ValueError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=score")
+            return
+        except LeagueError:
+            self.redirect(handler, f"/enter?golfer={player_id}&err=missing")
+            return
+        self.redirect(handler, f"/enter?golfer={player_id}&saved=prior")
 
     def notice(self, query) -> tuple[str, bool]:
         code = (query.get("err") or [""])[0]

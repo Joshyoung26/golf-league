@@ -11,8 +11,6 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from scoring import MAX_PLAYERS
-
 _NAME = re.compile(r"^[\w][\w .'\-]{0,39}$", re.UNICODE)
 
 
@@ -55,7 +53,8 @@ class League:
                     name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                     salt BLOB NOT NULL,
                     password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    admin INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS scores (
                     player_id INTEGER NOT NULL REFERENCES players(id),
@@ -71,6 +70,16 @@ class League:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (player_id, slot)
                 );
+                """
+            )
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(players)")}
+            if "admin" not in columns:
+                conn.execute("ALTER TABLE players ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
+            conn.execute(
+                """
+                UPDATE players SET admin = 1
+                WHERE NOT EXISTS (SELECT 1 FROM players WHERE admin = 1)
+                  AND id = (SELECT id FROM players ORDER BY id LIMIT 1)
                 """
             )
 
@@ -101,10 +110,12 @@ class League:
 
     def player(self, player_id: int) -> dict | None:
         with self._db() as conn:
-            row = conn.execute("SELECT id, name FROM players WHERE id = ?", (int(player_id),)).fetchone()
+            row = conn.execute(
+                "SELECT id, name, admin FROM players WHERE id = ?", (int(player_id),)
+            ).fetchone()
         if row is None:
             return None
-        return {"id": row["id"], "name": row["name"]}
+        return {"id": row["id"], "name": row["name"], "admin": bool(row["admin"])}
 
     def players(self) -> list[dict]:
         with self._db() as conn:
@@ -125,18 +136,20 @@ class League:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._db(save=True) as conn:
             count = int(conn.execute("SELECT COUNT(*) FROM players").fetchone()[0])
-            if count >= MAX_PLAYERS:
-                raise LeagueError("The league already has 7 golfers.")
+            is_admin = count == 0
             try:
                 cur = conn.execute(
-                    "INSERT INTO players (name, salt, password_hash, created_at) VALUES (?, ?, ?, ?)",
-                    (name, salt, digest, now),
+                    """
+                    INSERT INTO players (name, salt, password_hash, created_at, admin)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (name, salt, digest, now, 1 if is_admin else 0),
                 )
             except sqlite3.IntegrityError as exc:
                 raise LeagueError("That name is already in the league.") from exc
             conn.commit()
             player_id = int(cur.lastrowid)
-        return {"id": player_id, "name": name}
+        return {"id": player_id, "name": name, "admin": is_admin}
 
     def authenticate(self, name: str, password: str) -> dict | None:
         try:
@@ -147,7 +160,7 @@ class League:
             return None
         with self._db() as conn:
             row = conn.execute(
-                "SELECT id, name, salt, password_hash FROM players WHERE name = ? COLLATE NOCASE",
+                "SELECT id, name, admin, salt, password_hash FROM players WHERE name = ? COLLATE NOCASE",
                 (name,),
             ).fetchone()
         if row is None:
@@ -155,7 +168,7 @@ class League:
         digest = _hash(password, bytes(row["salt"]))
         if not hmac_equal(digest, row["password_hash"]):
             return None
-        return {"id": row["id"], "name": row["name"]}
+        return {"id": row["id"], "name": row["name"], "admin": bool(row["admin"])}
 
     def priors(self) -> dict[tuple[int, int], int]:
         with self._db() as conn:
@@ -215,6 +228,21 @@ class League:
                     updated_at = excluded.updated_at
                 """,
                 (player_id, week, strokes, now),
+            )
+            conn.commit()
+
+    def clear_score(self, player_id: int, week: int) -> None:
+        """Take one week off the card. The admin uses this to undo a mistake."""
+        week = int(week)
+        if not 1 <= week <= 10:
+            raise ValueError("Pick a week from 1 to 10.")
+        with self._db(save=True) as conn:
+            owner = conn.execute("SELECT id FROM players WHERE id = ?", (player_id,)).fetchone()
+            if owner is None:
+                raise LeagueError("That golfer is not on the card.")
+            conn.execute(
+                "DELETE FROM scores WHERE player_id = ? AND week = ?",
+                (player_id, week),
             )
             conn.commit()
 

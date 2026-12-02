@@ -1,6 +1,6 @@
 # Golf League
 
-Seven golfers, ten weeks. Each golfer creates a password and posts their own gross score. The card shows points and the scoring average.
+Any number of golfers, ten weeks. Each golfer creates a password and posts their own gross score. The first golfer is the admin and can correct any score. The card shows points and the scoring average.
 
 The starting average is 10 scores from last year. Each golfer enters those after logging in, oldest in 1 and newest in 10. The highest and the lowest come out, and the middle 8 is the average.
 

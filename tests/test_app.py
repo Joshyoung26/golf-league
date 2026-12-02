@@ -1,0 +1,144 @@
+import http.client
+import re
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlencode
+
+from app import App
+from store import League
+
+
+class Client:
+    def __init__(self, port: int):
+        self.port = port
+        self.cookie = ""
+
+    def go(self, method: str, path: str, form: dict | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = {}
+        body = None
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if form is not None:
+            body = urlencode(form)
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8", "replace")
+        cookie = resp.getheader("Set-Cookie")
+        if cookie:
+            self.cookie = cookie.split(";", 1)[0]
+        status = resp.status
+        location = resp.getheader("Location")
+        conn.close()
+        return status, raw, location
+
+    def follow(self, method: str, path: str, form: dict | None = None):
+        seen = 0
+        while seen < 5:
+            status, raw, location = self.go(method, path, form)
+            if status not in (301, 302, 303, 307, 308) or not location:
+                return status, raw
+            method = "GET"
+            path = location
+            form = None
+            seen += 1
+        raise AssertionError("too many redirects")
+
+
+def csrf_of(page: str) -> str:
+    match = re.search(r'name="csrf" value="([^"]+)"', page)
+    if not match:
+        raise AssertionError("page has no csrf token")
+    return match.group(1)
+
+
+class PageTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.league = League(Path(self.dir.name) / "league.sqlite")
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), App(self.league, b"k" * 32).handler())
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.dir.cleanup()
+
+    def join(self, name: str) -> Client:
+        client = Client(self.port)
+        _status, page = client.follow("GET", "/login")
+        client.follow(
+            "POST",
+            "/join",
+            {"csrf": csrf_of(page), "name": name, "password": "fairway1"},
+        )
+        return client
+
+    def test_the_admin_can_correct_another_golfer_and_a_player_cannot(self):
+        ada = self.join("Ada")
+        _status, ada_page = ada.follow("GET", "/enter")
+        self.assertIn("Fix a score", ada_page)
+        self.assertIn("Fix scores", ada_page)
+        bea = self.join("Bea")
+        _status, bea_page = bea.follow("GET", "/enter")
+        self.assertNotIn("Fix a score", bea_page)
+        self.assertNotIn("Fix scores", bea_page)
+
+        ada.follow(
+            "POST",
+            "/fix-score",
+            {"csrf": csrf_of(ada_page), "player": "2", "week": "1", "strokes": "91"},
+        )
+        self.assertEqual(self.league.scores()[(2, 1)], 91)
+        _status, fixed = ada.follow("GET", "/enter?golfer=2")
+        self.assertIn("Last year for Bea", fixed)
+        self.assertIn('value="91"', fixed)
+
+        _status, cleared = ada.follow(
+            "POST",
+            "/fix-score",
+            {"csrf": csrf_of(ada_page), "player": "2", "week": "1", "strokes": ""},
+        )
+        self.assertNotIn((2, 1), self.league.scores())
+        self.assertIn("Week 1 taken off the card.", cleared)
+
+        slots = {f"s{slot}": str(80 + slot) for slot in range(1, 11)}
+        ada.follow(
+            "POST",
+            "/fix-prior",
+            {"csrf": csrf_of(ada_page), "player": "2", **slots},
+        )
+        self.assertEqual(self.league.priors()[(2, 1)], 81)
+
+        bea.follow(
+            "POST",
+            "/fix-score",
+            {"csrf": csrf_of(bea_page), "player": "2", "week": "3", "strokes": "70"},
+        )
+        self.assertNotIn((2, 3), self.league.scores())
+        _status, refused = bea.follow("GET", "/enter?err=admin")
+        self.assertIn("Only the admin can change another golfer", refused)
+
+    def test_the_join_page_stays_open_after_seven_golfers(self):
+        for number in range(1, 8):
+            self.league.add_player(f"Golfer {number}", "fairway1")
+        client = Client(self.port)
+        _status, page = client.follow("GET", "/login")
+        self.assertIn("Join the league", page)
+        self.assertNotIn("The league is full", page)
+        client.follow(
+            "POST",
+            "/join",
+            {"csrf": csrf_of(page), "name": "Golfer 8", "password": "fairway1"},
+        )
+        self.assertEqual(self.league.player_count(), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

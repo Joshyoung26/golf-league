@@ -228,7 +228,7 @@ label {
   color: var(--muted);
 }
 
-input {
+input, select {
   display: block;
   width: 100%;
   margin-top: 4px;
@@ -239,6 +239,16 @@ input {
   font: 18px/1.2 "Segoe UI", sans-serif;
   color: var(--ink);
 }
+
+form.picker {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+  margin: 0 0 14px;
+}
+
+form.picker label { margin: 0; }
 
 button.save, button.primary {
   background: var(--green);
@@ -310,6 +320,8 @@ footer {
     flex-wrap: wrap;
     align-items: start;
   }
+
+  form.picker { grid-template-columns: 1fr; }
 
   h1 { font-size: 32px; }
 
