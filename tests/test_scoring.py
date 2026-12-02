@@ -124,6 +124,22 @@ class StandingTests(unittest.TestCase):
         self.assertEqual(rows[0]["rank"], 1)
         self.assertEqual(rows[1]["rank"], 1)
 
+    def test_a_long_season_keeps_the_10_most_recent_scores(self):
+        players = [{"id": 1, "name": "Ada"}]
+        priors = _last_year(1, LEVEL)
+        scores = {(1, week): 90 for week in range(1, 11)}
+        scores[(1, 11)] = 70
+        scores[(1, 25)] = 80
+        row = standings(players, scores, priors)[0]
+        self.assertEqual(len(row["scores"]), 25)
+        self.assertEqual(row["scores"][25], 80)
+        self.assertIsNone(row["scores"][24])
+        self.assertFalse(row["met"][1])
+        self.assertTrue(row["met"][11])
+        kept = sorted([90, 90, 90, 90, 90, 90, 90, 90, 70, 80])[1:-1]
+        self.assertAlmostEqual(row["average"], sum(kept) / len(kept))
+        self.assertEqual(len(row["priors"]), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

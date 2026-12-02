@@ -1,8 +1,8 @@
 """League math. Scores are gross strokes. Low score finishes ahead.
 
-The starting average is 10 scores from last year. The highest and the
-lowest come out, leaving the middle 8. Each score posted this year
-pushes the oldest score off that list of 10.
+The season runs 25 weeks. The starting average is 10 scores from last
+year. The highest and the lowest come out, leaving the middle 8. Each
+score posted this year pushes the oldest score off that list of 10.
 
 Each week a golfer plays a match against every other golfer who posted.
 A win is one point. A tie splits that point. A score at or under the
@@ -11,7 +11,10 @@ average carried into that week is one more point. A missed week is zero.
 
 from __future__ import annotations
 
-WEEKS = list(range(1, 11))
+SEASON_LENGTH = 25
+AVERAGE_WINDOW = 10
+PRIOR_SLOTS = list(range(1, 11))
+SEASON_WEEKS = list(range(1, SEASON_LENGTH + 1))
 
 
 def adjusted_average(strokes: list[int]) -> tuple[float | None, str]:
@@ -61,20 +64,20 @@ def _slots_for(player_id: int, priors: dict[tuple[int, int], int]) -> dict[int, 
 
 def _window(prior_slots: dict[int, int], season: dict[int, int], before_week: int | None) -> list[int] | None:
     """Most recent 10 scores older than before_week. None until last year has 10."""
-    if any(slot not in prior_slots for slot in WEEKS):
+    if any(slot not in prior_slots for slot in PRIOR_SLOTS):
         return None
-    older = [prior_slots[slot] for slot in WEEKS]
-    for week in WEEKS:
+    older = [prior_slots[slot] for slot in PRIOR_SLOTS]
+    for week in SEASON_WEEKS:
         if before_week is not None and week >= before_week:
             break
         if week in season:
             older.append(season[week])
-    return older[-10:]
+    return older[-AVERAGE_WINDOW:]
 
 
 def _player_card(prior_slots: dict[int, int], season: dict[int, int]) -> dict:
-    filled = sum(1 for slot in WEEKS if slot in prior_slots)
-    season_scores = {week: season[week] for week in WEEKS if week in season}
+    filled = sum(1 for slot in PRIOR_SLOTS if slot in prior_slots)
+    season_scores = {week: season[week] for week in SEASON_WEEKS if week in season}
     met = {week: False for week in season_scores}
     if filled < 10:
         return {
@@ -83,7 +86,7 @@ def _player_card(prior_slots: dict[int, int], season: dict[int, int]) -> dict:
             "average_note": f"{filled} of 10 last-year scores. The starting average needs all 10.",
             "met": met,
         }
-    starting, _note = adjusted_average([prior_slots[slot] for slot in WEEKS])
+    starting, _note = adjusted_average([prior_slots[slot] for slot in PRIOR_SLOTS])
     current, _note = adjusted_average(_window(prior_slots, season_scores, None))
     if season_scores:
         note = f"Middle 8 of the last 10. Started at {format_average(starting)}."
@@ -114,12 +117,16 @@ def standings(
     cards = {}
     seasons = {}
     for player in players:
-        season = {week: scores[(player["id"], week)] for week in WEEKS if (player["id"], week) in scores}
+        season = {
+            week: scores[(player["id"], week)]
+            for week in SEASON_WEEKS
+            if (player["id"], week) in scores
+        }
         seasons[player["id"]] = season
         cards[player["id"]] = _player_card(_slots_for(player["id"], priors), season)
 
     match_totals = {player["id"]: 0.0 for player in players}
-    for week in WEEKS:
+    for week in SEASON_WEEKS:
         posted = {
             player["id"]: seasons[player["id"]][week]
             for player in players
@@ -137,8 +144,8 @@ def standings(
         rows.append({
             "id": player["id"],
             "name": player["name"],
-            "scores": {week: season.get(week) for week in WEEKS},
-            "priors": {slot: prior_slots.get(slot) for slot in WEEKS},
+            "scores": {week: season.get(week) for week in SEASON_WEEKS},
+            "priors": {slot: prior_slots.get(slot) for slot in PRIOR_SLOTS},
             "average": card["average"],
             "starting_average": card["starting_average"],
             "average_note": card["average_note"],

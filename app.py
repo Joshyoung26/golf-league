@@ -1,8 +1,8 @@
 """Golf league site. Run: python app.py
 
-Any number of golfers, ten weeks. Each golfer creates a password and
-posts their own score. The first golfer is the admin and can correct
-any score. The card is on this computer.
+Any number of golfers, 25 weeks. Each golfer creates a password and
+posts their own score. The average uses the 10 most recent scores.
+The first golfer is the admin and can correct any score.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from backup import BackupError, configured, restore, save
-from scoring import WEEKS, format_average, format_points, standings
+from scoring import PRIOR_SLOTS, SEASON_LENGTH, SEASON_WEEKS, format_average, format_points, standings
 from store import League, LeagueError, clean_name, clean_score
 
 ROOT = Path(__file__).resolve().parent
@@ -33,7 +33,7 @@ ERRORS = {
     "taken": "That name is already in the league.",
     "password": "Use a password of 8 to 80 characters.",
     "score": "Enter a score from 30 to 200.",
-    "week": "Pick a week from 1 to 10.",
+    "week": f"Pick a week from 1 to {SEASON_LENGTH}.",
     "csrf": "The page expired. Try that again.",
     "auth": "Log in to post a score.",
     "stored": "Storage did not take that change. Try it again.",
@@ -145,7 +145,7 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
 <div class="wrap">
 <header class="top">
   <div>
-    <p class="eyebrow">Ten weeks</p>
+    <p class="eyebrow">25 weeks</p>
     <h1>Golf League</h1>
   </div>
   <nav>
@@ -165,7 +165,7 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
 
 def board_html(rows: list[dict], user: dict | None, count: int) -> str:
     best = {}
-    for week in WEEKS:
+    for week in SEASON_WEEKS:
         posted = [row["scores"][week] for row in rows if row["scores"][week] is not None]
         if posted:
             best[week] = min(posted)
@@ -173,7 +173,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
     for row in rows:
         mine = " mine" if user and user["id"] == row["id"] else ""
         cells = []
-        for week in WEEKS:
+        for week in SEASON_WEEKS:
             strokes = row["scores"][week]
             shown = "·" if strokes is None else str(strokes)
             classes = []
@@ -185,7 +185,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
                 f'<li><span class="wk">{week}</span><span class="{" ".join(classes)}">{shown}</span></li>'
             )
         prior_cells = []
-        for slot in WEEKS:
+        for slot in PRIOR_SLOTS:
             prior = row["priors"][slot]
             prior_shown = "·" if prior is None else str(prior)
             prior_cells.append(f'<li><span class="wk">{slot}</span><span>{prior_shown}</span></li>')
@@ -200,7 +200,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
   <p class="year">Last year</p>
   <ol class="weeks prior">{"".join(prior_cells)}</ol>
   <p class="year">This year</p>
-  <ol class="weeks">{"".join(cells)}</ol>
+  <ol class="weeks season">{"".join(cells)}</ol>
 </article>'''
         )
     if not cards:
@@ -214,8 +214,8 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
     return f'''
 <p class="rules"><details>
 <summary>{heading}</summary>
-<p>The starting average is 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
-<p>Each score you post this year pushes the oldest score off. The average on the card is the middle 8 of the most recent 10. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
+<p>The season is 25 weeks. The starting average is 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
+<p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
 <div class="board">{"".join(cards)}</div>
@@ -253,7 +253,7 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, cs
         mark = " selected" if golfer["id"] == selected["id"] else ""
         options.append(f'<option value="{golfer["id"]}"{mark}>{esc(golfer["name"])}</option>')
     prior_fields = []
-    for slot in WEEKS:
+    for slot in PRIOR_SLOTS:
         current = priors.get((selected["id"], slot))
         value = "" if current is None else str(current)
         prior_fields.append(
@@ -262,7 +262,7 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, cs
 </li>'''
         )
     rows = []
-    for week in WEEKS:
+    for week in SEASON_WEEKS:
         current = scores.get((selected["id"], week))
         value = "" if current is None else str(current)
         rows.append(
@@ -305,7 +305,7 @@ def enter_html(
     selected: dict | None = None,
 ) -> str:
     prior_fields = []
-    for slot in WEEKS:
+    for slot in PRIOR_SLOTS:
         current = priors.get((user["id"], slot))
         value = "" if current is None else str(current)
         prior_fields.append(
@@ -314,7 +314,7 @@ def enter_html(
 </li>'''
         )
     rows = []
-    for week in WEEKS:
+    for week in SEASON_WEEKS:
         current = scores.get((user["id"], week))
         value = "" if current is None else str(current)
         rows.append(
@@ -331,7 +331,7 @@ def enter_html(
     return f'''<section class="score-list">
   <h3>{esc(user["name"])}</h3>
   <h3>Last year</h3>
-  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out, and the middle 8 is the starting average. Each week this year, the oldest score drops off. Leave a box empty to clear it.</p>
+  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out, and the middle 8 is the starting average. Each score this year pushes the oldest score off. The average keeps the 10 most recent scores. Leave a box empty to clear it.</p>
   <form method="post" action="/prior">
     <input type="hidden" name="csrf" value="{esc(csrf)}">
     <ol class="prior-entry">{"".join(prior_fields)}</ol>
@@ -503,7 +503,7 @@ class App:
     def score(self, handler, user, form):
         try:
             week = int(form.get("week", ""))
-            if not 1 <= week <= 10:
+            if not 1 <= week <= SEASON_LENGTH:
                 raise ValueError
         except ValueError:
             self.redirect(handler, "/enter?err=week")
@@ -568,7 +568,7 @@ class App:
             return
         try:
             week = int(form.get("week", ""))
-            if not 1 <= week <= 10:
+            if not 1 <= week <= SEASON_LENGTH:
                 raise ValueError
         except ValueError:
             self.redirect(handler, f"/enter?golfer={player_id}&err=week")

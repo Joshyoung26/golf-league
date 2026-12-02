@@ -11,6 +11,8 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+from scoring import PRIOR_SLOTS, SEASON_LENGTH
+
 _NAME = re.compile(r"^[\w][\w .'\-]{0,39}$", re.UNICODE)
 
 
@@ -47,7 +49,7 @@ class League:
         self.on_save = on_save
         with self._db() as conn:
             conn.executescript(
-                """
+                f"""
                 CREATE TABLE IF NOT EXISTS players (
                     id INTEGER PRIMARY KEY,
                     name TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -58,7 +60,7 @@ class League:
                 );
                 CREATE TABLE IF NOT EXISTS scores (
                     player_id INTEGER NOT NULL REFERENCES players(id),
-                    week INTEGER NOT NULL CHECK (week BETWEEN 1 AND 10),
+                    week INTEGER NOT NULL CHECK (week BETWEEN 1 AND {int(SEASON_LENGTH)}),
                     strokes INTEGER NOT NULL,
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (player_id, week)
@@ -82,6 +84,30 @@ class League:
                   AND id = (SELECT id FROM players ORDER BY id LIMIT 1)
                 """
             )
+            self._widen_season(conn)
+
+    def _widen_season(self, conn):
+        """Older cards only allowed weeks 1 to 10. The season now runs to 25."""
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'scores'"
+        ).fetchone()
+        if row is None or "BETWEEN 1 AND 10" not in row[0]:
+            return
+        conn.executescript(
+            f"""
+            CREATE TABLE scores_next (
+                player_id INTEGER NOT NULL REFERENCES players(id),
+                week INTEGER NOT NULL CHECK (week BETWEEN 1 AND {int(SEASON_LENGTH)}),
+                strokes INTEGER NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (player_id, week)
+            );
+            INSERT INTO scores_next (player_id, week, strokes, updated_at)
+                SELECT player_id, week, strokes, updated_at FROM scores;
+            DROP TABLE scores;
+            ALTER TABLE scores_next RENAME TO scores;
+            """
+        )
 
     def _connect(self):
         conn = sqlite3.connect(self.path, timeout=10)
@@ -177,7 +203,7 @@ class League:
 
     def save_priors(self, player_id: int, slots: dict[int, int | None]) -> None:
         """slots 1 to 10. None clears that score. Slot 1 is the oldest."""
-        if set(slots) != set(range(1, 11)):
+        if set(slots) != set(PRIOR_SLOTS):
             raise ValueError("Enter a score for each of last year's 10 rounds.")
         cleaned: dict[int, int | None] = {}
         for slot, raw in slots.items():
@@ -212,8 +238,8 @@ class League:
     def save_score(self, player_id: int, week: int, strokes: int) -> None:
         week = int(week)
         strokes = clean_score(strokes)
-        if not 1 <= week <= 10:
-            raise ValueError("Pick a week from 1 to 10.")
+        if not 1 <= week <= SEASON_LENGTH:
+            raise ValueError(f"Pick a week from 1 to {SEASON_LENGTH}.")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._db(save=True) as conn:
             owner = conn.execute("SELECT id FROM players WHERE id = ?", (player_id,)).fetchone()
@@ -234,8 +260,8 @@ class League:
     def clear_score(self, player_id: int, week: int) -> None:
         """Take one week off the card. The admin uses this to undo a mistake."""
         week = int(week)
-        if not 1 <= week <= 10:
-            raise ValueError("Pick a week from 1 to 10.")
+        if not 1 <= week <= SEASON_LENGTH:
+            raise ValueError(f"Pick a week from 1 to {SEASON_LENGTH}.")
         with self._db(save=True) as conn:
             owner = conn.execute("SELECT id FROM players WHERE id = ?", (player_id,)).fetchone()
             if owner is None:
