@@ -356,6 +356,6 @@ def svg(text: str) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}" '
         f'shape-rendering="crispEdges" role="img" aria-label="Join QR code">'
-        f'<rect width="{size}" height="{size}" fill="#fffaf3"/>'
-        f'<path fill="#1c241c" d="{path}"/></svg>'
+        f'<rect width="{size}" height="{size}" fill="#ffffff"/>'
+        f'<path fill="#000000" d="{path}"/></svg>'
     )

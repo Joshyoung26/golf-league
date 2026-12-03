@@ -291,7 +291,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 <p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
-<p class="join-link"><a href="/join-code">QR code for members to join</a></p>
+<p class="join-link"><a href="/join-code">Print a QR code for members to join</a></p>
 <div class="board">{"".join(cards)}</div>
 '''
 
@@ -308,7 +308,7 @@ def login_html(count: int, csrf: str) -> str:
   <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
   <button class="primary" type="submit">Join the league</button>
 </form>'''
-    return f'''<p class="join-link"><a href="/join-code">QR code for members to join</a></p>
+    return f'''<p class="join-link"><a href="/join-code">Print a QR code for members to join</a></p>
 <div class="panel two">
 {join}
 <form class="card" method="post" action="/login">
@@ -328,11 +328,19 @@ def join_code_html(url: str) -> str:
   <h2>Scan to join</h2>
   <p>This computer has no Wi-Fi address for a code. Open the address printed in the console.</p>
 </section>'''
+    if url.startswith("https://"):
+        reach = "Any phone can scan this."
+    else:
+        reach = "This sign works on this Wi-Fi while this computer is running."
     return f'''<section class="qr">
+  <p class="eyebrow">Golf League</p>
   <h2>Scan to join</h2>
-  <p>Point a phone camera at this code. It opens the page where a golfer creates a password.</p>
+  <p class="no-print">Point a phone camera at this code. It opens the page where a golfer creates a password. {esc(reach)} Print this page and hang it where everyone can see it.</p>
   {svg(url)}
   <p class="url">{esc(url)}</p>
+  <p class="print-only">Create a password, then post your score each week.</p>
+  <p class="print-only">{esc(reach)}</p>
+  <button type="button" class="primary no-print" onclick="window.print()">Print this page</button>
 </section>'''
 
 

@@ -18,7 +18,7 @@ Render asks for `LEAGUE_GITHUB_TOKEN`. On GitHub, open Settings, Developer setti
 
 ## On a phone
 
-Open Join code on the card. A phone camera reads that code and opens the page where a golfer creates a password.
+Open Join code on the card. A phone camera reads that code and opens the page where a golfer creates a password. Choose Print this page and hang that sheet where the golfers can see it. A sheet printed from the public site works on any phone. A sheet printed from this computer works on this Wi-Fi while the computer is running.
 
 Open the site in the phone's browser, then add it to the home screen. It opens full screen, like an app. The scores stay on the website. There is no store download.
 

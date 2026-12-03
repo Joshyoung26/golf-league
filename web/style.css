@@ -106,6 +106,57 @@ nav {
   font-size: 15px;
 }
 
+.qr .primary { margin-top: 18px; }
+
+.print-only { display: none; }
+
+@media print {
+  @page { size: letter; margin: 0.7in; }
+
+  body {
+    background: #fff;
+    color: #000;
+    padding: 0;
+  }
+
+  .wrap { max-width: none; padding: 0; }
+
+  header, footer, nav, #install, .banner, .no-print { display: none !important; }
+
+  .print-only { display: block; }
+
+  .qr {
+    border: 0;
+    background: #fff;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .qr h2 {
+    font-size: 42pt;
+    margin: 0 0 0.2in;
+  }
+
+  .qr svg {
+    width: 3.8in;
+    height: 3.8in;
+    background: #fff;
+  }
+
+  .qr .url {
+    color: #000;
+    font-size: 14pt;
+    margin: 0.28in 0 0;
+  }
+
+  .qr .print-only {
+    margin: 0.16in auto 0;
+    max-width: 5.5in;
+    font-size: 16pt;
+    color: #000;
+  }
+}
+
 nav form {
   margin: 0;
   display: flex;
