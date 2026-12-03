@@ -1,4 +1,5 @@
 import http.client
+import os
 import re
 import tempfile
 import threading
@@ -7,7 +8,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
-from app import App
+from app import App, join_url
+from qr import matrix, svg
 from store import League
 
 
@@ -147,6 +149,54 @@ class PageTests(unittest.TestCase):
             {"csrf": csrf_of(page), "name": "Golfer 8", "password": "fairway1"},
         )
         self.assertEqual(self.league.player_count(), 8)
+
+    def test_the_join_code_opens_the_login_page(self):
+        sample = "https://league.example/login"
+        picture = svg(sample)
+        grid = matrix(sample)
+        self.assertIn("<path", picture)
+        self.assertIn('aria-label="Join QR code"', picture)
+        self.assertEqual(len(grid), len(grid[0]))
+        self.assertEqual(grid, matrix(sample))
+        self.assertGreaterEqual(len(matrix("x" * 213)), 21)
+        with self.assertRaises(ValueError):
+            svg("x" * 400)
+
+        class Fake:
+            def __init__(self, host, proto="", port=8780):
+                self.headers = {"Host": host, "X-Forwarded-Proto": proto}
+                self.server = type("S", (), {"server_address": ("0.0.0.0", port)})()
+
+        saved = os.environ.pop("RENDER_EXTERNAL_URL", None)
+        try:
+            self.assertEqual(join_url(Fake("192.168.1.20:8780")), "http://192.168.1.20:8780/login")
+            self.assertEqual(join_url(Fake("league.example", "https")), "https://league.example/login")
+            local = join_url(Fake("127.0.0.1:9999", port=9999))
+            self.assertNotIn("127.0.0.1", local)
+            self.assertTrue(local == "" or local.endswith(":9999/login"))
+            os.environ["RENDER_EXTERNAL_URL"] = "https://cards.example/"
+            self.assertEqual(join_url(Fake("127.0.0.1:1")), "https://cards.example/login")
+        finally:
+            if saved is None:
+                os.environ.pop("RENDER_EXTERNAL_URL", None)
+            else:
+                os.environ["RENDER_EXTERNAL_URL"] = saved
+
+        client = Client(self.port)
+        os.environ["RENDER_EXTERNAL_URL"] = "https://league.example"
+        try:
+            status, page = client.follow("GET", "/join-code")
+        finally:
+            os.environ.pop("RENDER_EXTERNAL_URL", None)
+        self.assertEqual(status, 200)
+        self.assertIn("<svg", page)
+        self.assertIn("https://league.example/login", page)
+        self.assertIn("creates a password", page)
+        self.assertNotIn("127.0.0.1", page)
+        _status, home = client.follow("GET", "/")
+        self.assertIn('href="/join-code"', home)
+        _status, login = client.follow("GET", "/login")
+        self.assertIn('href="/join-code"', login)
 
     def test_the_home_screen_app_is_served(self):
         client = Client(self.port)

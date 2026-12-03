@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import time
@@ -20,6 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from backup import BackupError, configured, restore, save
+from qr import svg
 from scoring import PRIOR_SLOTS, SEASON_LENGTH, SEASON_WEEKS, format_average, format_points, standings
 from store import League, LeagueError, clean_name, clean_score
 
@@ -110,6 +112,27 @@ def hosted() -> bool:
     return os.environ.get("RENDER") == "true"
 
 
+_PUBLIC_HOST = re.compile(r"^[A-Za-z0-9.-]+(?::\d+)?$")
+
+
+def join_url(handler) -> str:
+    """Address a phone can open. A loopback host is no use in a camera."""
+    external = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if external.startswith("http://") or external.startswith("https://"):
+        return external + "/login"
+    host = (handler.headers.get("Host") or "").strip()
+    name = host.split(":", 1)[0].lower()
+    loopback = name == "localhost" or name.startswith("127.")
+    if _PUBLIC_HOST.match(host) and not loopback:
+        proto = (handler.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        scheme = "https" if proto == "https" else "http"
+        return f"{scheme}://{host}/login"
+    ip = lan_ip()
+    if ip.startswith("127."):
+        return ""
+    return f"http://{ip}:{handler.server.server_address[1]}/login"
+
+
 def cookie_suffix() -> str:
     if hosted():
         return "; Secure"
@@ -155,6 +178,7 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
   </div>
   <nav>
     <a href="/">Card</a>
+    <a href="/join-code">Join code</a>
     {who}
   </nav>
 </header>
@@ -267,6 +291,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 <p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
+<p class="join-link"><a href="/join-code">QR code for members to join</a></p>
 <div class="board">{"".join(cards)}</div>
 '''
 
@@ -283,7 +308,8 @@ def login_html(count: int, csrf: str) -> str:
   <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
   <button class="primary" type="submit">Join the league</button>
 </form>'''
-    return f'''<div class="panel two">
+    return f'''<p class="join-link"><a href="/join-code">QR code for members to join</a></p>
+<div class="panel two">
 {join}
 <form class="card" method="post" action="/login">
   <h3>Log in</h3>
@@ -294,6 +320,20 @@ def login_html(count: int, csrf: str) -> str:
   <button class="primary" type="submit">Log in</button>
 </form>
 </div>'''
+
+
+def join_code_html(url: str) -> str:
+    if not url:
+        return '''<section class="qr">
+  <h2>Scan to join</h2>
+  <p>This computer has no Wi-Fi address for a code. Open the address printed in the console.</p>
+</section>'''
+    return f'''<section class="qr">
+  <h2>Scan to join</h2>
+  <p>Point a phone camera at this code. It opens the page where a golfer creates a password.</p>
+  {svg(url)}
+  <p class="url">{esc(url)}</p>
+</section>'''
 
 
 def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, csrf: str) -> str:
@@ -446,6 +486,9 @@ class App:
         user, session = self.user(handler)
         query = parse_qs(urlparse(handler.path).query)
         notice, warn = self.notice(query)
+        if path == "/join-code":
+            self.html(handler, "Join code", join_code_html(join_url(handler)), user, notice, warn)
+            return
         if path == "/":
             body = board_html(
                 standings(self.league.players(), self.league.scores(), self.league.priors()),

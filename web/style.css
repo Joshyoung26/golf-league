@@ -62,8 +62,47 @@ h1 {
 
 nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   align-items: center;
+  justify-content: flex-end;
+  font-size: 15px;
+}
+
+.join-link {
+  margin: 0 0 16px;
+}
+
+.qr {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 16px 22px;
+  text-align: center;
+}
+
+.qr h2 {
+  margin: 0 0 8px;
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-weight: 600;
+  font-size: 28px;
+}
+
+.qr p {
+  margin: 0 auto 16px;
+  max-width: 36em;
+}
+
+.qr svg {
+  width: min(320px, 100%);
+  height: auto;
+  background: #fffaf3;
+}
+
+.qr .url {
+  margin: 16px 0 0;
+  color: var(--muted);
+  word-break: break-all;
   font-size: 15px;
 }
 

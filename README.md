@@ -18,6 +18,8 @@ Render asks for `LEAGUE_GITHUB_TOKEN`. On GitHub, open Settings, Developer setti
 
 ## On a phone
 
+Open Join code on the card. A phone camera reads that code and opens the page where a golfer creates a password.
+
 Open the site in the phone's browser, then add it to the home screen. It opens full screen, like an app. The scores stay on the website. There is no store download.
 
 On an iPhone, use Safari. Tap Share, then Add to Home Screen.
