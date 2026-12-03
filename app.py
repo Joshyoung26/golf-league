@@ -1,8 +1,8 @@
 """Golf league site. Run: python app.py
 
-Any number of golfers, 25 weeks. Each golfer creates a password and
-posts their own score. The average uses the 10 most recent scores.
-The first golfer is the admin and can correct any score.
+Any number of golfers, 25 weeks. Each golfer posts a new score for
+the week. The admin enters last year's 10 scores and can correct a
+score. The average uses the 10 most recent scores.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ ERRORS = {
     "login": "That name and password do not match.",
     "name": "Use a name, 2 to 40 characters.",
     "admin": "Only the admin can change another golfer's score.",
+    "prior": "Only the admin enters last year's 10 scores.",
+    "posted": "That week is already on the card. The admin can change it.",
     "missing": "That golfer is not on the card.",
     "taken": "That name is already in the league.",
     "password": "Use a password of 8 to 80 characters.",
@@ -277,7 +279,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 </article>'''
         )
     if not cards:
-        cards.append('<div class="empty"><p>The card is empty. The first golfer can create a password, enter last year, and post week 1. That person is the admin and can correct any score.</p></div>')
+        cards.append('<div class="empty"><p>The card is empty. The first golfer can create a password. That person is the admin, enters last year\'s scores, and can correct any score.</p></div>')
     if count == 1:
         heading = "1 golfer. How scoring works."
     elif count:
@@ -287,7 +289,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
     return f'''
 <p class="rules"><details>
 <summary>{heading}</summary>
-<p>The season is 25 weeks. The starting average is 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
+<p>The season is 25 weeks. The admin enters 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
 <p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
@@ -299,7 +301,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 def login_html(count: int, csrf: str) -> str:
     note = "This name is how the card lists you."
     if count == 0:
-        note = "This name is how the card lists you. The first golfer is the admin and can correct any score."
+        note = "This name is how the card lists you. The first golfer is the admin and enters last year's scores."
     join = f'''<form class="card" method="post" action="/join">
   <h3>Create your password</h3>
   <p class="note">{note}</p>
@@ -313,7 +315,7 @@ def login_html(count: int, csrf: str) -> str:
 {join}
 <form class="card" method="post" action="/login">
   <h3>Log in</h3>
-  <p class="note">Post last year's 10 scores, then your own score each week.</p>
+  <p class="note">The admin enters last year's 10 scores. You post a score for each new week.</p>
   <input type="hidden" name="csrf" value="{esc(csrf)}">
   <label>Name<input name="name" autocomplete="username" required></label>
   <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
@@ -376,7 +378,7 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, cs
         )
     return f'''<section class="score-list" id="fix">
   <h3>Fix a score</h3>
-  <p class="note">You are the admin. Pick a golfer and correct a week or last year. Leave a week box empty and save it to take that score off the card. A blank last-year box clears that round.</p>
+  <p class="note">You are the admin. Enter last year's 10 scores for a golfer, oldest in 1 and newest in 10. You can also correct a week. Leave a week box empty and save it to take that score off the card. A blank last-year box clears that round.</p>
   <form class="picker" method="get" action="/enter">
     <label>Golfer<select name="golfer">{"".join(options)}</select></label>
     <button class="primary" type="submit">Show this card</button>
@@ -401,43 +403,35 @@ def enter_html(
     golfers: list[dict] | None = None,
     selected: dict | None = None,
 ) -> str:
-    prior_fields = []
-    for slot in PRIOR_SLOTS:
-        current = priors.get((user["id"], slot))
-        value = "" if current is None else str(current)
-        prior_fields.append(
-            f'''<li>
-  <label>{slot}<input name="s{slot}" inputmode="numeric" value="{esc(value)}" aria-label="Last year score {slot}"></label>
-</li>'''
-        )
     rows = []
     for week in SEASON_WEEKS:
         current = scores.get((user["id"], week))
-        value = "" if current is None else str(current)
-        rows.append(
-            f'''<li>
+        if current is None:
+            rows.append(
+                f'''<li>
   <form class="week" method="post" action="/score">
     <span>Week {week}</span>
-    <input name="strokes" inputmode="numeric" value="{esc(value)}" placeholder="Score" aria-label="Week {week} score">
+    <input name="strokes" inputmode="numeric" placeholder="Score" aria-label="Week {week} score">
     <input type="hidden" name="csrf" value="{esc(csrf)}">
     <input type="hidden" name="week" value="{week}">
     <button class="save" type="submit">Save</button>
   </form>
 </li>'''
-        )
+            )
+        else:
+            rows.append(
+                f'''<li>
+  <div class="week posted">
+    <span>Week {week}</span>
+    <span class="posted-score">{current}</span>
+    <span class="posted-note">Posted</span>
+  </div>
+</li>'''
+            )
     return f'''<section class="score-list">
   <h3>{esc(user["name"])}</h3>
-  <h3>Last year</h3>
-  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out, and the middle 8 is the starting average. Each score this year pushes the oldest score off. The average keeps the 10 most recent scores. Leave a box empty to clear it.</p>
-  <form method="post" action="/prior">
-    <input type="hidden" name="csrf" value="{esc(csrf)}">
-    <ol class="prior-entry">{"".join(prior_fields)}</ol>
-    <button class="primary" type="submit">Save last year</button>
-  </form>
-</section>
-<section class="score-list">
   <h3>This year</h3>
-  <p class="note">Enter the gross score for the week. A score at the average you carried in, or lower, is worth a point. Saving again replaces your number.</p>
+  <p class="note">Enter the gross score for a week that is still open. A score at the average you carried in, or lower, is worth a point. The admin enters last year's 10 scores. A posted score stays until the admin changes it.</p>
   <ol>{"".join(rows)}</ol>
 </section>
 {fix_html(golfers or [], selected or user, scores, priors, csrf) if user.get("admin") else ""}'''
@@ -620,9 +614,15 @@ class App:
         except ValueError:
             self.redirect(handler, "/enter?err=week")
             return
+        raw = form.get("strokes", "")
+        if str(raw).strip() == "":
+            self.redirect(handler, "/enter?err=score")
+            return
+        if (user["id"], week) in self.league.scores():
+            self.redirect(handler, "/enter?err=posted")
+            return
         try:
-            strokes = clean_score(form.get("strokes", ""))
-            self.league.save_score(user["id"], week, strokes)
+            self.league.save_score(user["id"], week, clean_score(raw))
         except BackupError:
             self.redirect(handler, "/enter?err=stored")
             return
@@ -635,22 +635,7 @@ class App:
         self.redirect(handler, f"/enter?saved={week}")
 
     def priors(self, handler, user, form):
-        slots = {}
-        try:
-            for slot in range(1, 11):
-                raw = form.get(f"s{slot}", "")
-                slots[slot] = None if str(raw).strip() == "" else clean_score(raw)
-            self.league.save_priors(user["id"], slots)
-        except BackupError:
-            self.redirect(handler, "/enter?err=stored")
-            return
-        except ValueError:
-            self.redirect(handler, "/enter?err=score")
-            return
-        except LeagueError:
-            self.redirect(handler, "/login?err=auth")
-            return
-        self.redirect(handler, "/enter?saved=prior")
+        self.redirect(handler, "/enter?err=prior")
 
     def selected_golfer(self, query, user) -> dict:
         raw = (query.get("golfer") or query.get("player") or [""])[0]

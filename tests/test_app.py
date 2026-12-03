@@ -127,6 +127,34 @@ class PageTests(unittest.TestCase):
         )
         self.assertEqual(self.league.priors()[(2, 1)], 81)
 
+        _status, blocked = bea.follow(
+            "POST",
+            "/prior",
+            {"csrf": csrf_of(bea_page), "s1": "70", "s2": "71", "s3": "72", "s4": "73", "s5": "74", "s6": "75", "s7": "76", "s8": "77", "s9": "78", "s10": "79"},
+        )
+        self.assertEqual(self.league.priors(), {(2, slot): 80 + slot for slot in range(1, 11)})
+        self.assertIn("Only the admin enters last year's 10 scores.", blocked)
+        self.assertNotIn('action="/prior"', blocked)
+        self.assertNotIn("Save last year", blocked)
+
+        bea.follow(
+            "POST",
+            "/score",
+            {"csrf": csrf_of(bea_page), "week": "4", "strokes": "88"},
+        )
+        self.assertEqual(self.league.scores()[(2, 4)], 88)
+        _status, posted = bea.follow("GET", "/enter")
+        self.assertIn("Posted", posted)
+        self.assertNotIn('aria-label="Week 4 score"', posted)
+        bea.follow(
+            "POST",
+            "/score",
+            {"csrf": csrf_of(bea_page), "week": "4", "strokes": "99"},
+        )
+        self.assertEqual(self.league.scores()[(2, 4)], 88)
+        _status, kept = bea.follow("GET", "/enter?err=posted")
+        self.assertIn("That week is already on the card.", kept)
+
         bea.follow(
             "POST",
             "/fix-score",

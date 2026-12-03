@@ -367,7 +367,7 @@ button.save, button.primary {
 
 .score-list li { padding: 0; border: 0; display: block; }
 
-.score-list form.week {
+.score-list .week {
   display: grid;
   grid-template-columns: 72px 1fr auto;
   gap: 8px;
@@ -376,7 +376,15 @@ button.save, button.primary {
   border-top: 1px solid var(--line);
 }
 
-.score-list li:first-child form.week { border-top: 0; }
+.score-list li:first-child .week { border-top: 0; }
+
+.score-list .posted-score { font-variant-numeric: tabular-nums; }
+
+.score-list .posted-note {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
 
 .score-list input {
   margin: 0;
