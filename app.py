@@ -347,13 +347,17 @@ def join_code_html(url: str) -> str:
 </section>'''
 
 
-def golfer_picker(golfers: list[dict], selected: dict) -> str:
+def golfer_options(golfers: list[dict], selected: dict) -> str:
     options = []
     for golfer in golfers:
         mark = " selected" if golfer["id"] == selected["id"] else ""
         options.append(f'<option value="{golfer["id"]}"{mark}>{esc(golfer["name"])}</option>')
+    return "".join(options)
+
+
+def golfer_picker(golfers: list[dict], selected: dict) -> str:
     return f'''<form class="picker" method="get" action="/enter">
-  <label>Golfer<select name="golfer">{"".join(options)}</select></label>
+  <label>Golfer<select name="golfer" onchange="location='/enter?golfer=' + encodeURIComponent(this.value) + '#fix'">{golfer_options(golfers, selected)}</select></label>
   <button class="primary" type="submit">Show this golfer</button>
 </form>'''
 
@@ -370,11 +374,13 @@ def last_year_html(golfers: list[dict], selected: dict, priors: dict, csrf: str)
         )
     return f'''<section class="score-list" id="last-year">
   <h3>Last year for {esc(selected["name"])}</h3>
-  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out. Leave a box empty to clear that round.</p>
-  {golfer_picker(golfers, selected)}
+  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out. Leave a box empty to clear that round. Saving writes these scores to the golfer named in the list.</p>
   <form method="post" action="/fix-prior">
     <input type="hidden" name="csrf" value="{esc(csrf)}">
-    <input type="hidden" name="player" value="{selected["id"]}">
+    <div class="picker">
+      <label>Golfer<select name="player">{golfer_options(golfers, selected)}</select></label>
+      <button class="primary" type="button" onclick="location='/enter?golfer=' + encodeURIComponent(this.form.querySelector('[name=player]').value) + '#last-year'">Show this golfer</button>
+    </div>
     <ol class="prior-entry">{"".join(fields)}</ol>
     <button class="primary" type="submit">Save last year</button>
   </form>
@@ -388,7 +394,7 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, csrf: str) -> st
         value = "" if current is None else str(current)
         rows.append(
             f'''<li>
-  <form class="week" method="post" action="/fix-score">
+  <form class="week" method="post" action="/fix-score" onsubmit="var pick=document.querySelector('#fix select[name=golfer]'); if (pick) this.querySelector('[name=player]').value=pick.value;">
     <span>Week {week}</span>
     <input name="strokes" inputmode="numeric" value="{esc(value)}" placeholder="Score" aria-label="Fix week {week} for {esc(selected["name"])}">
     <input type="hidden" name="csrf" value="{esc(csrf)}">

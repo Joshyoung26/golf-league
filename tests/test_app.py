@@ -112,6 +112,10 @@ class PageTests(unittest.TestCase):
         _status, fixed = ada.follow("GET", "/enter?golfer=2")
         self.assertIn("Last year for Bea", fixed)
         self.assertIn('value="91"', fixed)
+        last_form = fixed.split('action="/fix-prior"', 1)[1].split("</form>", 1)[0]
+        self.assertIn('<select name="player"', last_form)
+        self.assertIn('value="2" selected', last_form)
+        self.assertNotIn('type="hidden" name="player"', last_form)
 
         _status, cleared = ada.follow(
             "POST",

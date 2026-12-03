@@ -339,7 +339,7 @@ input, select {
   color: var(--ink);
 }
 
-form.picker {
+form.picker, .picker {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px;
@@ -347,7 +347,7 @@ form.picker {
   margin: 0 0 14px;
 }
 
-form.picker label { margin: 0; }
+form.picker label, .picker label { margin: 0; }
 
 button.save, button.primary {
   background: var(--green);
@@ -463,7 +463,7 @@ footer {
     align-items: start;
   }
 
-  form.picker { grid-template-columns: 1fr; }
+  form.picker, .picker { grid-template-columns: 1fr; }
 
   h1 { font-size: 32px; }
 
