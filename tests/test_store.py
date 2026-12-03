@@ -31,6 +31,11 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.league.player_count(), 8)
         self.assertTrue(self.league.authenticate("Golfer 1", "fairway1")["admin"])
         self.assertFalse(self.league.authenticate("Golfer 8", "fairway1")["admin"])
+        self.assertEqual(
+            [person["name"] for person in self.league.golfers()],
+            [f"Golfer {number}" for number in range(2, 9)],
+        )
+        self.assertTrue(all(person["admin"] for person in self.league.players() if person["name"] == "Golfer 1"))
 
     def test_the_admin_can_take_a_week_off_the_card(self):
         ada = self.league.add_player("Ada", "fairway1")

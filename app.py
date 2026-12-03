@@ -1,8 +1,9 @@
 """Golf league site. Run: python app.py
 
 Any number of golfers, 25 weeks. Each golfer posts a new score for
-the week. The admin enters last year's 10 scores and can correct a
-score. The average uses the 10 most recent scores.
+the week. The first account is the admin and does not play. The admin
+enters last year's 10 scores and can correct a score. The average uses
+the 10 most recent scores.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ ERRORS = {
     "week": f"Pick a week from 1 to {SEASON_LENGTH}.",
     "csrf": "The page expired. Try that again.",
     "auth": "Log in to post a score.",
+    "play": "The admin does not play. Correct a golfer's score from Fix scores.",
     "stored": "Storage did not take that change. Try it again.",
 }
 
@@ -144,10 +146,12 @@ def cookie_suffix() -> str:
 def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) -> bytes:
     who = ""
     if user:
-        fix = '<a href="/enter#last-year">Last year</a><a href="/enter#fix">Fix scores</a>' if user.get("admin") else ""
+        if user.get("admin"):
+            enter = '<a href="/enter">Scores</a><a href="/enter#last-year">Last year</a><a href="/enter#fix">Fix scores</a>'
+        else:
+            enter = '<a href="/enter">My scores</a>'
         who = (
-            f'<a href="/enter">My scores</a>'
-            f"{fix}"
+            f"{enter}"
             f'<form method="post" action="/logout"><button class="link" type="submit">Log out</button></form>'
         )
     else:
@@ -279,7 +283,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 </article>'''
         )
     if not cards:
-        cards.append('<div class="empty"><p>The card is empty. The first golfer can create a password. That person is the admin, enters last year\'s scores, and can correct any score.</p></div>')
+        cards.append('<div class="empty"><p>The card is empty. The first account is the admin and does not play. Each golfer joins from this page, creates a password, and posts a score for each new week. The admin enters last year\'s scores and can correct a week.</p></div>')
     if count == 1:
         heading = "1 golfer. How scoring works."
     elif count:
@@ -302,7 +306,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 def login_html(count: int, csrf: str) -> str:
     note = "This name is how the card lists you."
     if count == 0:
-        note = "This name is how the card lists you. The first golfer is the admin and enters last year's scores."
+        note = "The first account is the admin. The admin does not play. Golfers join after that and post their own scores."
     join = f'''<form class="card" method="post" action="/join">
   <h3>Create your password</h3>
   <p class="note">{note}</p>
@@ -316,7 +320,7 @@ def login_html(count: int, csrf: str) -> str:
 {join}
 <form class="card" method="post" action="/login">
   <h3>Log in</h3>
-  <p class="note">The admin enters last year's 10 scores. You post a score for each new week.</p>
+  <p class="note">The admin does not play. The admin enters last year's 10 scores and can correct a week. A golfer posts a new score each week.</p>
   <input type="hidden" name="csrf" value="{esc(csrf)}">
   <label>Name<input name="name" autocomplete="username" required></label>
   <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
@@ -420,6 +424,17 @@ def enter_html(
     golfers: list[dict] | None = None,
     selected: dict | None = None,
 ) -> str:
+    if user.get("admin"):
+        if not golfers or selected is None:
+            return f'''<section class="score-list" id="last-year">
+  <h3>Scores</h3>
+  <p class="note" id="fix">No golfer has joined yet. A golfer joins from the card and creates a password. Then you can enter last year's 10 scores and correct a week.</p>
+  <input type="hidden" name="csrf" value="{esc(csrf)}">
+</section>'''
+        return (
+            last_year_html(golfers, selected, priors, csrf)
+            + fix_html(golfers, selected, scores, csrf)
+        )
     rows = []
     for week in SEASON_WEEKS:
         current = scores.get((user["id"], week))
@@ -445,15 +460,12 @@ def enter_html(
   </div>
 </li>'''
             )
-    last_year = last_year_html(golfers or [], selected or user, priors, csrf) if user.get("admin") else ""
-    return f'''{last_year}
-<section class="score-list">
+    return f'''<section class="score-list">
   <h3>{esc(user["name"])}</h3>
   <h3>This year</h3>
-  <p class="note">Enter the gross score for a week that is still open. A score at the average you carried in, or lower, is worth a point. The admin enters last year's 10 scores. A posted score stays until the admin changes it.</p>
+  <p class="note">Enter the gross score for a week that is still open. A score at the average you carried in, or lower, is worth a point. A posted score stays until the admin changes it.</p>
   <ol>{"".join(rows)}</ol>
-</section>
-{fix_html(golfers or [], selected or user, scores, csrf) if user.get("admin") else ""}'''
+</section>'''
 
 
 class App:
@@ -511,10 +523,11 @@ class App:
             self.html(handler, "Join code", join_code_html(join_url(handler)), user, notice, warn)
             return
         if path == "/":
+            golfers = self.league.golfers()
             body = board_html(
-                standings(self.league.players(), self.league.scores(), self.league.priors()),
+                standings(golfers, self.league.scores(), self.league.priors()),
                 user,
-                self.league.player_count(),
+                len(golfers),
             )
             self.html(handler, "Golf League", body, user, notice, warn)
             return
@@ -537,8 +550,9 @@ class App:
                 return
             scores = self.league.scores()
             priors = self.league.priors()
-            selected = self.selected_golfer(query, user) if user.get("admin") else user
-            body = enter_html(user, scores, priors, session["csrf"], self.league.players(), selected)
+            golfers = self.league.golfers()
+            selected = self.selected_golfer(query) if user.get("admin") else None
+            body = enter_html(user, scores, priors, session["csrf"], golfers, selected)
             saved = (query.get("saved") or [""])[0]
             if saved == "prior":
                 notice = "Last year's scores saved."
@@ -549,7 +563,8 @@ class App:
             elif saved.isdigit():
                 notice = f"Week {int(saved)} saved."
                 warn = False
-            self.html(handler, "My scores", body, user, notice, warn)
+            title = "Scores" if user.get("admin") else "My scores"
+            self.html(handler, title, body, user, notice, warn)
             return
         self.html(handler, "Not found", "<p>That page is not on the card.</p>", user, "", False, status=404)
 
@@ -626,6 +641,9 @@ class App:
         self.set_session(handler, fresh, redirect="/enter")
 
     def score(self, handler, user, form):
+        if user.get("admin"):
+            self.redirect(handler, "/enter?err=play")
+            return
         try:
             week = int(form.get("week", ""))
             if not 1 <= week <= SEASON_LENGTH:
@@ -656,21 +674,25 @@ class App:
     def priors(self, handler, user, form):
         self.redirect(handler, "/enter?err=prior")
 
-    def selected_golfer(self, query, user) -> dict:
+    def selected_golfer(self, query) -> dict | None:
+        golfers = self.league.golfers()
         raw = (query.get("golfer") or query.get("player") or [""])[0]
         try:
             player_id = int(raw)
         except ValueError:
-            return user
-        person = self.league.player(player_id)
-        return person or user
+            return golfers[0] if golfers else None
+        for golfer in golfers:
+            if golfer["id"] == player_id:
+                return golfer
+        return golfers[0] if golfers else None
 
     def target_golfer(self, form) -> int | None:
         try:
             player_id = int(form.get("player", ""))
         except ValueError:
             return None
-        if self.league.player(player_id) is None:
+        person = self.league.player(player_id)
+        if person is None or person.get("admin"):
             return None
         return player_id
 

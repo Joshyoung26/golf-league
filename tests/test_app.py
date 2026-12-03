@@ -92,16 +92,48 @@ class PageTests(unittest.TestCase):
         return client
 
     def test_the_admin_can_correct_another_golfer_and_a_player_cannot(self):
+        guest = Client(self.port)
+        _status, login = guest.follow("GET", "/login")
+        self.assertIn("The admin does not play", login)
+        self.assertNotIn("The first golfer is the admin", login)
+
         ada = self.join("Ada")
         _status, ada_page = ada.follow("GET", "/enter")
-        self.assertIn("Fix a score", ada_page)
         self.assertIn("Fix scores", ada_page)
         self.assertIn('href="/enter#last-year"', ada_page)
-        self.assertLess(ada_page.find('id="last-year"'), ada_page.find("This year"))
+        self.assertIn("No golfer has joined yet", ada_page)
+        self.assertNotIn("Fix a score", ada_page)
+        self.assertNotIn("This year", ada_page)
+        self.assertNotIn('action="/score"', ada_page)
+        self.assertIn(">Scores</a>", ada_page)
+        ada.follow(
+            "POST",
+            "/score",
+            {"csrf": csrf_of(ada_page), "week": "1", "strokes": "80"},
+        )
+        self.assertNotIn((1, 1), self.league.scores())
+        _status, blocked_play = ada.follow("GET", "/enter?err=play")
+        self.assertIn("The admin does not play", blocked_play)
+        _status, home = ada.follow("GET", "/")
+        self.assertNotIn("<h2>Ada</h2>", home)
+        self.assertIn("The card is empty", home)
+        self.assertNotIn("1 golfer", home)
+
         bea = self.join("Bea")
         _status, bea_page = bea.follow("GET", "/enter")
         self.assertNotIn("Fix a score", bea_page)
         self.assertNotIn("Fix scores", bea_page)
+        self.assertIn("This year", bea_page)
+        self.assertIn('action="/score"', bea_page)
+
+        _status, ada_later = ada.follow("GET", "/enter")
+        self.assertIn("Last year for Bea", ada_later)
+        self.assertIn("Fix a score", ada_later)
+        self.assertNotIn("This year", ada_later)
+        self.assertNotIn('action="/score"', ada_later)
+        self.assertNotIn(">Ada</option>", ada_later)
+        self.assertIn(">Bea</option>", ada_later)
+        self.assertNotIn(">My scores</a>", ada_later)
 
         ada.follow(
             "POST",
@@ -132,6 +164,19 @@ class PageTests(unittest.TestCase):
             {"csrf": csrf_of(ada_page), "player": "2", **slots},
         )
         self.assertEqual(self.league.priors()[(2, 1)], 81)
+        ada.follow(
+            "POST",
+            "/fix-prior",
+            {"csrf": csrf_of(ada_page), "player": "1", **slots},
+        )
+        self.assertNotIn((1, 1), self.league.priors())
+        self.assertEqual(self.league.priors()[(2, 1)], 81)
+        ada.follow(
+            "POST",
+            "/fix-score",
+            {"csrf": csrf_of(ada_page), "player": "1", "week": "3", "strokes": "70"},
+        )
+        self.assertNotIn((1, 3), self.league.scores())
 
         _status, blocked = bea.follow(
             "POST",
@@ -169,6 +214,14 @@ class PageTests(unittest.TestCase):
         self.assertNotIn((2, 3), self.league.scores())
         _status, refused = bea.follow("GET", "/enter?err=admin")
         self.assertIn("Only the admin can change another golfer", refused)
+
+        self.league.save_score(1, 2, 70)
+        _status, home = ada.follow("GET", "/")
+        self.assertIn("1 golfer", home)
+        self.assertIn("<h2>Bea</h2>", home)
+        self.assertNotIn("<h2>Ada</h2>", home)
+        self.assertNotIn(">70<", home)
+        self.assertIn(">88<", home)
 
     def test_the_join_page_stays_open_after_seven_golfers(self):
         for number in range(1, 8):

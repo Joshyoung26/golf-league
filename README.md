@@ -1,6 +1,6 @@
 # Golf League
 
-Any number of golfers, 25 weeks. Each golfer creates a password and posts a new score for the week. The first golfer is the admin. On My scores, Last year is the first form. The admin enters each golfer's 10 scores there and can correct any score. A score already on the card stays until the admin changes it. The card shows points and the scoring average.
+Any number of golfers, 25 weeks. Each golfer creates a password and posts a new score for the week. The first account is the admin and does not play. The admin enters each golfer's 10 scores from last year and can correct a week. A score already on the card stays until the admin changes it. The card shows points and the scoring average. The admin is not on the card.
 
 The starting average is 10 scores from last year, oldest in 1 and newest in 10. The highest and the lowest come out, and the middle 8 is the average.
 

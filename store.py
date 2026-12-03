@@ -145,8 +145,17 @@ class League:
 
     def players(self) -> list[dict]:
         with self._db() as conn:
-            rows = conn.execute("SELECT id, name FROM players ORDER BY name COLLATE NOCASE").fetchall()
-        return [{"id": row["id"], "name": row["name"]} for row in rows]
+            rows = conn.execute(
+                "SELECT id, name, admin FROM players ORDER BY name COLLATE NOCASE"
+            ).fetchall()
+        return [
+            {"id": row["id"], "name": row["name"], "admin": bool(row["admin"])}
+            for row in rows
+        ]
+
+    def golfers(self) -> list[dict]:
+        """People on the card. The admin account does not play."""
+        return [person for person in self.players() if not person["admin"]]
 
     def scores(self) -> dict[tuple[int, int], int]:
         with self._db() as conn:
