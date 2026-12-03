@@ -402,6 +402,13 @@ ol.prior-entry {
 
 ol.prior-entry label { margin: 0; font-size: 12px; }
 
+.score-list ol.prior-entry input {
+  min-height: 44px;
+  margin-top: 4px;
+  text-align: center;
+  font-size: 20px;
+}
+
 p.year {
   margin: 12px 0 4px;
   color: var(--muted);
@@ -467,5 +474,4 @@ footer {
 
 @media (min-width: 800px) {
   ol.weeks.season { grid-template-columns: repeat(10, minmax(0, 1fr)); }
-  ol.prior-entry { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 }

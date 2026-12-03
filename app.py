@@ -144,7 +144,7 @@ def cookie_suffix() -> str:
 def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) -> bytes:
     who = ""
     if user:
-        fix = '<a href="/enter#fix">Fix scores</a>' if user.get("admin") else ""
+        fix = '<a href="/enter#last-year">Last year</a><a href="/enter#fix">Fix scores</a>' if user.get("admin") else ""
         who = (
             f'<a href="/enter">My scores</a>'
             f"{fix}"
@@ -294,6 +294,7 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
 <p class="join-link"><a href="/join-code">Print a QR code for members to join</a></p>
+{('<p class="join-link"><a href="/enter#last-year">Enter last year\'s scores</a></p>') if user and user.get("admin") else ""}
 <div class="board">{"".join(cards)}</div>
 '''
 
@@ -346,20 +347,41 @@ def join_code_html(url: str) -> str:
 </section>'''
 
 
-def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, csrf: str) -> str:
+def golfer_picker(golfers: list[dict], selected: dict) -> str:
     options = []
     for golfer in golfers:
         mark = " selected" if golfer["id"] == selected["id"] else ""
         options.append(f'<option value="{golfer["id"]}"{mark}>{esc(golfer["name"])}</option>')
-    prior_fields = []
+    return f'''<form class="picker" method="get" action="/enter">
+  <label>Golfer<select name="golfer">{"".join(options)}</select></label>
+  <button class="primary" type="submit">Show this golfer</button>
+</form>'''
+
+
+def last_year_html(golfers: list[dict], selected: dict, priors: dict, csrf: str) -> str:
+    fields = []
     for slot in PRIOR_SLOTS:
         current = priors.get((selected["id"], slot))
         value = "" if current is None else str(current)
-        prior_fields.append(
+        fields.append(
             f'''<li>
-  <label>{slot}<input name="s{slot}" inputmode="numeric" value="{esc(value)}" aria-label="Fix last year {slot} for {esc(selected["name"])}"></label>
+  <label>{slot}<input name="s{slot}" inputmode="numeric" value="{esc(value)}" aria-label="Last year {slot} for {esc(selected["name"])}"></label>
 </li>'''
         )
+    return f'''<section class="score-list" id="last-year">
+  <h3>Last year for {esc(selected["name"])}</h3>
+  <p class="note">Enter the 10 scores from last year. Put the oldest in 1 and the newest in 10. The high score and the low score come out. Leave a box empty to clear that round.</p>
+  {golfer_picker(golfers, selected)}
+  <form method="post" action="/fix-prior">
+    <input type="hidden" name="csrf" value="{esc(csrf)}">
+    <input type="hidden" name="player" value="{selected["id"]}">
+    <ol class="prior-entry">{"".join(fields)}</ol>
+    <button class="primary" type="submit">Save last year</button>
+  </form>
+</section>'''
+
+
+def fix_html(golfers: list[dict], selected: dict, scores: dict, csrf: str) -> str:
     rows = []
     for week in SEASON_WEEKS:
         current = scores.get((selected["id"], week))
@@ -378,19 +400,8 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, cs
         )
     return f'''<section class="score-list" id="fix">
   <h3>Fix a score</h3>
-  <p class="note">You are the admin. Enter last year's 10 scores for a golfer, oldest in 1 and newest in 10. You can also correct a week. Leave a week box empty and save it to take that score off the card. A blank last-year box clears that round.</p>
-  <form class="picker" method="get" action="/enter">
-    <label>Golfer<select name="golfer">{"".join(options)}</select></label>
-    <button class="primary" type="submit">Show this card</button>
-  </form>
-  <h3>Last year for {esc(selected["name"])}</h3>
-  <form method="post" action="/fix-prior">
-    <input type="hidden" name="csrf" value="{esc(csrf)}">
-    <input type="hidden" name="player" value="{selected["id"]}">
-    <ol class="prior-entry">{"".join(prior_fields)}</ol>
-    <button class="primary" type="submit">Save last year</button>
-  </form>
-  <h3>This year for {esc(selected["name"])}</h3>
+  <p class="note">Correct a week for {esc(selected["name"])}. Leave a box empty and save it to take that score off the card.</p>
+  {golfer_picker(golfers, selected)}
   <ol>{"".join(rows)}</ol>
 </section>'''
 
@@ -428,13 +439,15 @@ def enter_html(
   </div>
 </li>'''
             )
-    return f'''<section class="score-list">
+    last_year = last_year_html(golfers or [], selected or user, priors, csrf) if user.get("admin") else ""
+    return f'''{last_year}
+<section class="score-list">
   <h3>{esc(user["name"])}</h3>
   <h3>This year</h3>
   <p class="note">Enter the gross score for a week that is still open. A score at the average you carried in, or lower, is worth a point. The admin enters last year's 10 scores. A posted score stays until the admin changes it.</p>
   <ol>{"".join(rows)}</ol>
 </section>
-{fix_html(golfers or [], selected or user, scores, priors, csrf) if user.get("admin") else ""}'''
+{fix_html(golfers or [], selected or user, scores, csrf) if user.get("admin") else ""}'''
 
 
 class App:

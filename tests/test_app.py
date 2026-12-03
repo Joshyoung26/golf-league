@@ -96,6 +96,8 @@ class PageTests(unittest.TestCase):
         _status, ada_page = ada.follow("GET", "/enter")
         self.assertIn("Fix a score", ada_page)
         self.assertIn("Fix scores", ada_page)
+        self.assertIn('href="/enter#last-year"', ada_page)
+        self.assertLess(ada_page.find('id="last-year"'), ada_page.find("This year"))
         bea = self.join("Bea")
         _status, bea_page = bea.follow("GET", "/enter")
         self.assertNotIn("Fix a score", bea_page)
