@@ -242,6 +242,18 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
     return html.encode("utf-8")
 
 
+def score_cell(label: int, strokes: int | None, marks: list[str], counting: set[int] | None) -> str:
+    """counting is the set of labels in the average. None means the average is not ready."""
+    shown = "·" if strokes is None else str(strokes)
+    li = ""
+    if strokes is not None and counting is not None:
+        li = "counts" if label in counting else "aside"
+    span = " ".join(marks)
+    span_attr = f' class="{span}"' if span else ""
+    li_attr = f' class="{li}"' if li else ""
+    return f'<li{li_attr}><span class="wk">{label}</span><span{span_attr}>{shown}</span></li>'
+
+
 def board_html(rows: list[dict], user: dict | None, count: int) -> str:
     best = {}
     for week in SEASON_WEEKS:
@@ -254,20 +266,16 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
         cells = []
         for week in SEASON_WEEKS:
             strokes = row["scores"][week]
-            shown = "·" if strokes is None else str(strokes)
             classes = []
             if strokes is not None and strokes == best.get(week):
                 classes.append("best")
             if row["met"].get(week):
                 classes.append("met")
-            cells.append(
-                f'<li><span class="wk">{week}</span><span class="{" ".join(classes)}">{shown}</span></li>'
-            )
+            cells.append(score_cell(week, strokes, classes, row["week_in"] if row["average"] is not None else None))
         prior_cells = []
         for slot in PRIOR_SLOTS:
             prior = row["priors"][slot]
-            prior_shown = "·" if prior is None else str(prior)
-            prior_cells.append(f'<li><span class="wk">{slot}</span><span>{prior_shown}</span></li>')
+            prior_cells.append(score_cell(slot, prior, [], row["prior_in"] if row["average"] is not None else None))
         cards.append(
             f'''<article class="golfer{mine}">
   <div class="head"><p class="rank">#{row["rank"]}</p><h2>{esc(row["name"])}</h2></div>
@@ -294,11 +302,12 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 <p class="rules"><details>
 <summary>{heading}</summary>
 <p>The season is 25 weeks. The admin enters 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
-<p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
+<p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. A missed week does not take a place in those 10. Green scores are the ones in the average. A line through a score means it is out. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
 <p class="join-link"><a href="/join-code">Print a QR code for members to join</a></p>
 {('<p class="join-link"><a href="/enter#last-year">Enter last year\'s scores</a></p>') if user and user.get("admin") else ""}
+{('<p class="legend">Green scores count in the average. A line through a score means it does not.</p>') if cards and not cards[0].startswith('<div class="empty"') else ""}
 <div class="board">{"".join(cards)}</div>
 '''
 

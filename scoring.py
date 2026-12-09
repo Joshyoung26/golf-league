@@ -62,17 +62,65 @@ def _slots_for(player_id: int, priors: dict[tuple[int, int], int]) -> dict[int, 
     return {slot: strokes for (owner, slot), strokes in priors.items() if owner == player_id}
 
 
-def _window(prior_slots: dict[int, int], season: dict[int, int], before_week: int | None) -> list[int] | None:
-    """Most recent 10 scores older than before_week. None until last year has 10."""
+def _history(prior_slots: dict[int, int], season: dict[int, int], before_week: int | None) -> list[tuple[str, int, int]] | None:
+    """Posted scores in order, oldest first. None until last year has all 10.
+
+    Each item is ("prior", slot, strokes) or ("week", week, strokes).
+    A missed week is left out, so it does not take a place in the 10.
+    """
     if any(slot not in prior_slots for slot in PRIOR_SLOTS):
         return None
-    older = [prior_slots[slot] for slot in PRIOR_SLOTS]
+    items = [("prior", slot, prior_slots[slot]) for slot in PRIOR_SLOTS]
     for week in SEASON_WEEKS:
         if before_week is not None and week >= before_week:
             break
         if week in season:
-            older.append(season[week])
-    return older[-AVERAGE_WINDOW:]
+            items.append(("week", week, season[week]))
+    return items
+
+
+def _window(prior_slots: dict[int, int], season: dict[int, int], before_week: int | None) -> list[int] | None:
+    """Most recent 10 scores older than before_week. None until last year has 10."""
+    items = _history(prior_slots, season, before_week)
+    if items is None:
+        return None
+    return [strokes for _kind, _key, strokes in items[-AVERAGE_WINDOW:]]
+
+
+def scores_in_average(prior_slots: dict[int, int], season: dict[int, int]) -> tuple[set[int], set[int]]:
+    """Prior slots and season weeks that are in the current average.
+
+    The pool is the 10 most recent posted scores. One lowest score and one
+    highest score of that pool are left out. The other 8 are the average.
+    When two scores tie, the older one is the one left out.
+    """
+    items = _history(prior_slots, season, None)
+    if not items:
+        return set(), set()
+    window = items[-AVERAGE_WINDOW:]
+    low = min(strokes for _kind, _key, strokes in window)
+    high = max(strokes for _kind, _key, strokes in window)
+    drop: set[int] = set()
+    for index, (_kind, _key, strokes) in enumerate(window):
+        if strokes == low:
+            drop.add(index)
+            break
+    for index, (_kind, _key, strokes) in enumerate(window):
+        if index in drop:
+            continue
+        if strokes == high:
+            drop.add(index)
+            break
+    prior_in: set[int] = set()
+    week_in: set[int] = set()
+    for index, (kind, key, _strokes) in enumerate(window):
+        if index in drop:
+            continue
+        if kind == "prior":
+            prior_in.add(key)
+        else:
+            week_in.add(key)
+    return prior_in, week_in
 
 
 def _player_card(prior_slots: dict[int, int], season: dict[int, int]) -> dict:
@@ -141,6 +189,7 @@ def standings(
         season = seasons[player["id"]]
         average_points = float(sum(1 for week in season if card["met"].get(week)))
         prior_slots = _slots_for(player["id"], priors)
+        prior_in, week_in = scores_in_average(prior_slots, season)
         rows.append({
             "id": player["id"],
             "name": player["name"],
@@ -150,6 +199,8 @@ def standings(
             "starting_average": card["starting_average"],
             "average_note": card["average_note"],
             "met": card["met"],
+            "prior_in": prior_in,
+            "week_in": week_in,
             "match_points": match_totals[player["id"]],
             "average_points": average_points,
             "points": match_totals[player["id"]] + average_points,

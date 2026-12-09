@@ -139,6 +139,34 @@ class StandingTests(unittest.TestCase):
         kept = sorted([90, 90, 90, 90, 90, 90, 90, 90, 70, 80])[1:-1]
         self.assertAlmostEqual(row["average"], sum(kept) / len(kept))
         self.assertEqual(len(row["priors"]), 10)
+        self.assertEqual(row["week_in"], {4, 5, 6, 7, 8, 9, 10, 25})
+        self.assertEqual(row["prior_in"], set())
+        used = [row["scores"][week] for week in row["week_in"]]
+        self.assertEqual(len(used), 8)
+        self.assertAlmostEqual(sum(used) / len(used), row["average"])
+
+    def test_the_card_marks_the_middle_8_and_leaves_the_rest_out(self):
+        players = [{"id": 1, "name": "Ada"}]
+        priors = _last_year(1, LEVEL)
+        before = standings(players, {}, priors)[0]
+        self.assertEqual(before["prior_in"], set(range(2, 10)))
+        self.assertEqual(before["week_in"], set())
+        self.assertAlmostEqual(sum(before["priors"][slot] for slot in before["prior_in"]) / 8, before["average"])
+
+        row = standings(players, {(1, 1): 70}, priors)[0]
+        self.assertEqual(row["prior_in"], set(range(2, 10)))
+        self.assertNotIn(1, row["week_in"])
+        used = [row["priors"][slot] for slot in row["prior_in"]]
+        self.assertEqual(used, [81, 82, 83, 84, 85, 86, 87, 88])
+        self.assertAlmostEqual(sum(used) / 8, row["average"])
+
+        tied = standings(players, {}, _last_year(1, [72] * 10))[0]
+        self.assertEqual(len(tied["prior_in"]), 8)
+        self.assertAlmostEqual(tied["average"], 72.0)
+
+        partial = standings(players, {(1, 1): 70}, _last_year(1, [80, 81, 82]))[0]
+        self.assertEqual(partial["prior_in"], set())
+        self.assertEqual(partial["week_in"], set())
 
 
 if __name__ == "__main__":

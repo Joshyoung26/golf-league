@@ -4,7 +4,7 @@ Any number of golfers, 25 weeks. Each golfer creates a password and posts a new 
 
 The starting average is 10 scores from last year, oldest in 1 and newest in 10. The highest and the lowest come out, and the middle 8 is the average.
 
-Each score posted this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores, even when the season runs past week 10. A week earns a point when the score is the same as the average carried into that week, or lower.
+Each score posted this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores, even when the season runs past week 10. A missed week does not take a place in those 10. On the card, green scores are the ones in the average. A line through a score means it is out. A week earns a point when the score is the same as the average carried into that week, or lower.
 
 Each week a golfer plays a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero.
 

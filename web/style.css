@@ -289,7 +289,37 @@ ol.weeks .wk {
   font-size: 11px;
 }
 
+ol.weeks li.counts,
+article.mine ol.weeks li.counts {
+  background: #dcecde;
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+
+ol.weeks li.counts span:last-child {
+  color: var(--green);
+  font-weight: 700;
+}
+
+ol.weeks li.aside span:last-child {
+  color: #9aa199;
+  text-decoration: line-through;
+}
+
+ol.weeks li.counts .best,
+ol.weeks li.aside .best { color: var(--best); }
+
+ol.weeks li.aside span.met {
+  text-decoration: line-through underline;
+  text-decoration-color: var(--green-2);
+}
+
 ol.weeks .best { color: var(--best); font-weight: 700; }
+
+.legend {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
 
 ol.weeks .met {
   text-decoration: underline;
