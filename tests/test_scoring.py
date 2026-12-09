@@ -167,6 +167,30 @@ class StandingTests(unittest.TestCase):
         partial = standings(players, {(1, 1): 70}, _last_year(1, [80, 81, 82]))[0]
         self.assertEqual(partial["prior_in"], set())
         self.assertEqual(partial["week_in"], set())
+        self.assertIsNone(partial["week_targets"][1])
+
+    def test_a_late_score_uses_that_weeks_average_for_every_golfer(self):
+        players = [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bea"}]
+        priors = {**_last_year(1, LEVEL), **_last_year(2, [90] * 10)}
+        scores = {}
+        for week in range(2, 12):
+            scores[(1, week)] = 70
+            scores[(2, week)] = 70
+        scores[(1, 1)] = 84
+        scores[(2, 1)] = 91
+        rows = {row["name"]: row for row in standings(players, scores, priors)}
+        ada = rows["Ada"]
+        bea = rows["Bea"]
+        self.assertAlmostEqual(ada["week_targets"][1], 84.5)
+        self.assertAlmostEqual(bea["week_targets"][1], 90.0)
+        self.assertTrue(ada["met"][1])
+        self.assertFalse(bea["met"][1])
+        self.assertAlmostEqual(ada["average"], 70.0)
+        self.assertAlmostEqual(bea["average"], 70.0)
+        self.assertAlmostEqual(ada["week_targets"][2], 84.875)
+        self.assertNotAlmostEqual(ada["week_targets"][2], ada["week_targets"][1])
+        self.assertAlmostEqual(ada["match_points"], 1 + 0.5 * 10)
+        self.assertAlmostEqual(bea["match_points"], 0.5 * 10)
 
 
 if __name__ == "__main__":

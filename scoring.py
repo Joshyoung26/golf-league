@@ -123,16 +123,30 @@ def scores_in_average(prior_slots: dict[int, int], season: dict[int, int]) -> tu
     return prior_in, week_in
 
 
+def targets_by_week(prior_slots: dict[int, int], season: dict[int, int]) -> dict[int, float | None]:
+    """The average carried into each week. Later scores do not change an earlier week."""
+    targets = {}
+    for week in SEASON_WEEKS:
+        window = _window(prior_slots, season, week)
+        if window is None:
+            targets[week] = None
+        else:
+            targets[week], _note = adjusted_average(window)
+    return targets
+
+
 def _player_card(prior_slots: dict[int, int], season: dict[int, int]) -> dict:
     filled = sum(1 for slot in PRIOR_SLOTS if slot in prior_slots)
     season_scores = {week: season[week] for week in SEASON_WEEKS if week in season}
-    met = {week: False for week in season_scores}
+    targets = targets_by_week(prior_slots, season_scores)
+    met = {week: meets_average(strokes, targets[week]) for week, strokes in season_scores.items()}
     if filled < 10:
         return {
             "average": None,
             "starting_average": None,
             "average_note": f"{filled} of 10 last-year scores. The starting average needs all 10.",
             "met": met,
+            "week_targets": targets,
         }
     starting, _note = adjusted_average([prior_slots[slot] for slot in PRIOR_SLOTS])
     current, _note = adjusted_average(_window(prior_slots, season_scores, None))
@@ -140,14 +154,12 @@ def _player_card(prior_slots: dict[int, int], season: dict[int, int]) -> dict:
         note = f"Middle 8 of the last 10. Started at {format_average(starting)}."
     else:
         note = "Starting average from last year. Middle 8 of 10. The high score and the low score are out."
-    for week, strokes in season_scores.items():
-        target, _note = adjusted_average(_window(prior_slots, season_scores, week))
-        met[week] = meets_average(strokes, target)
     return {
         "average": current,
         "starting_average": starting,
         "average_note": note,
         "met": met,
+        "week_targets": targets,
     }
 
 
@@ -199,6 +211,7 @@ def standings(
             "starting_average": card["starting_average"],
             "average_note": card["average_note"],
             "met": card["met"],
+            "week_targets": card["week_targets"],
             "prior_in": prior_in,
             "week_in": week_in,
             "match_points": match_totals[player["id"]],

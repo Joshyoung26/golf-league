@@ -295,20 +295,30 @@ article.mine ol.weeks li.counts {
   box-shadow: inset 0 0 0 2px var(--green);
 }
 
-ol.weeks li.counts span:last-child {
+ol.weeks li.counts span.score {
   color: var(--green);
   font-weight: 700;
 }
 
-ol.weeks li.aside span:last-child {
+ol.weeks li.aside span.score {
   color: #9aa199;
   text-decoration: line-through;
 }
 
-ol.weeks li.counts .best,
-ol.weeks li.aside .best { color: var(--best); }
+ol.weeks .wkavg {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.1;
+  text-decoration: none;
+}
 
-ol.weeks li.aside span.met {
+ol.weeks li.counts span.score.best,
+ol.weeks li.aside span.score.best { color: var(--best); }
+
+ol.weeks li.aside span.score.met {
   text-decoration: line-through underline;
   text-decoration-color: var(--green-2);
 }
@@ -399,7 +409,7 @@ button.save, button.primary {
 
 .score-list .week {
   display: grid;
-  grid-template-columns: 72px 1fr auto;
+  grid-template-columns: 4.6rem 1fr auto;
   gap: 8px;
   align-items: center;
   padding: 8px 0;
@@ -414,6 +424,14 @@ button.save, button.primary {
   color: var(--muted);
   font-size: 13px;
   text-align: right;
+}
+
+.score-list .wkavg {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.15;
 }
 
 .score-list input {

@@ -23,7 +23,15 @@ from urllib.parse import parse_qs, urlparse
 
 from backup import BackupError, configured, restore, save
 from qr import svg
-from scoring import PRIOR_SLOTS, SEASON_LENGTH, SEASON_WEEKS, format_average, format_points, standings
+from scoring import (
+    PRIOR_SLOTS,
+    SEASON_LENGTH,
+    SEASON_WEEKS,
+    format_average,
+    format_points,
+    standings,
+    targets_by_week,
+)
 from store import League, LeagueError, clean_name, clean_score
 
 ROOT = Path(__file__).resolve().parent
@@ -242,16 +250,42 @@ def layout(title: str, body: str, user: dict | None, notice: str, warn: bool) ->
     return html.encode("utf-8")
 
 
-def score_cell(label: int, strokes: int | None, marks: list[str], counting: set[int] | None) -> str:
-    """counting is the set of labels in the average. None means the average is not ready."""
+def carried_averages(player_id: int, scores: dict, priors: dict) -> dict[int, float | None]:
+    """Each week's average for one golfer. A late score uses these, not today's average."""
+    prior_slots = {
+        slot: priors[(player_id, slot)]
+        for slot in PRIOR_SLOTS
+        if (player_id, slot) in priors
+    }
+    season = {
+        week: scores[(player_id, week)]
+        for week in SEASON_WEEKS
+        if (player_id, week) in scores
+    }
+    return targets_by_week(prior_slots, season)
+
+
+def score_cell(
+    label: int,
+    strokes: int | None,
+    marks: list[str],
+    counting: set[int] | None,
+    week_average: float | None = None,
+) -> str:
+    """counting is the set of labels in the current average. None means it is not ready."""
     shown = "·" if strokes is None else str(strokes)
     li = ""
     if strokes is not None and counting is not None:
         li = "counts" if label in counting else "aside"
-    span = " ".join(marks)
-    span_attr = f' class="{span}"' if span else ""
+    span = " ".join(["score", *marks])
     li_attr = f' class="{li}"' if li else ""
-    return f'<li{li_attr}><span class="wk">{label}</span><span{span_attr}>{shown}</span></li>'
+    average = ""
+    if week_average is not None:
+        average = f'<span class="wkavg">{format_average(week_average)}</span>'
+    return (
+        f'<li{li_attr}><span class="wk">{label}</span>'
+        f'<span class="{span}">{shown}</span>{average}</li>'
+    )
 
 
 def board_html(rows: list[dict], user: dict | None, count: int) -> str:
@@ -271,7 +305,13 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
                 classes.append("best")
             if row["met"].get(week):
                 classes.append("met")
-            cells.append(score_cell(week, strokes, classes, row["week_in"] if row["average"] is not None else None))
+            cells.append(score_cell(
+                week,
+                strokes,
+                classes,
+                row["week_in"] if row["average"] is not None else None,
+                row["week_targets"].get(week),
+            ))
         prior_cells = []
         for slot in PRIOR_SLOTS:
             prior = row["priors"][slot]
@@ -302,12 +342,13 @@ def board_html(rows: list[dict], user: dict | None, count: int) -> str:
 <p class="rules"><details>
 <summary>{heading}</summary>
 <p>The season is 25 weeks. The admin enters 10 scores from last year, oldest first. The highest score and the lowest score come out. The middle 8 is the average you shoot at in week 1.</p>
-<p>Each score you post this year pushes the oldest score off. The average on the card stays the middle 8 of the 10 most recent scores. A missed week does not take a place in those 10. Green scores are the ones in the average. A line through a score means it is out. You get one point when your score is the same as the average you carried into that week, or lower. An underlined score met it.</p>
+<p>Each score you post this year pushes the oldest score off. The average at the top of the card stays the middle 8 of the 10 most recent scores. A missed week does not take a place in those 10. Green scores are the ones in that average. A line through a score means it is out.</p>
+<p>Each week keeps its own average, the small number under the score. That is the average you carried into that week. A score entered late is judged on that week's average, for you and for every other golfer, even when the average at the top has changed. You get one point when your score is the same as that week's average, or lower. An underlined score met it.</p>
 <p>Each week you play a match against every other golfer who posted a score. The lower score wins one point. The same score splits that point, half each. A missed week is zero. The best score each week is marked.</p>
 </details></p>
 <p class="join-link"><a href="/join-code">Print a QR code for members to join</a></p>
 {('<p class="join-link"><a href="/enter#last-year">Enter last year\'s scores</a></p>') if user and user.get("admin") else ""}
-{('<p class="legend">Green scores count in the average. A line through a score means it does not.</p>') if cards and not cards[0].startswith('<div class="empty"') else ""}
+{('<p class="legend">Green scores count in the current average. A line through a score means it does not. The small number under a week is the average that week was played against.</p>') if cards and not cards[0].startswith('<div class="empty"') else ""}
 <div class="board">{"".join(cards)}</div>
 '''
 
@@ -400,7 +441,14 @@ def last_year_html(golfers: list[dict], selected: dict, priors: dict, csrf: str)
 </section>'''
 
 
-def fix_html(golfers: list[dict], selected: dict, scores: dict, csrf: str) -> str:
+def week_caption(week: int, target: float | None) -> str:
+    if target is None:
+        return f"Week {week}"
+    return f'Week {week}<span class="wkavg">{format_average(target)}</span>'
+
+
+def fix_html(golfers: list[dict], selected: dict, scores: dict, priors: dict, csrf: str) -> str:
+    targets = carried_averages(selected["id"], scores, priors)
     rows = []
     for week in SEASON_WEEKS:
         current = scores.get((selected["id"], week))
@@ -408,7 +456,7 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, csrf: str) -> st
         rows.append(
             f'''<li>
   <form class="week" method="post" action="/fix-score" onsubmit="var pick=document.querySelector('#fix select[name=golfer]'); if (pick) this.querySelector('[name=player]').value=pick.value;">
-    <span>Week {week}</span>
+    <span>{week_caption(week, targets[week])}</span>
     <input name="strokes" inputmode="numeric" value="{esc(value)}" placeholder="Score" aria-label="Fix week {week} for {esc(selected["name"])}">
     <input type="hidden" name="csrf" value="{esc(csrf)}">
     <input type="hidden" name="player" value="{selected["id"]}">
@@ -419,7 +467,7 @@ def fix_html(golfers: list[dict], selected: dict, scores: dict, csrf: str) -> st
         )
     return f'''<section class="score-list" id="fix">
   <h3>Fix a score</h3>
-  <p class="note">Correct a week for {esc(selected["name"])}. Leave a box empty and save it to take that score off the card.</p>
+  <p class="note">Correct a week for {esc(selected["name"])}. The number under the week is that golfer's average for that week. A late score uses it. Leave a box empty and save it to take that score off the card.</p>
   {golfer_picker(golfers, selected)}
   <ol>{"".join(rows)}</ol>
 </section>'''
@@ -442,16 +490,18 @@ def enter_html(
 </section>'''
         return (
             last_year_html(golfers, selected, priors, csrf)
-            + fix_html(golfers, selected, scores, csrf)
+            + fix_html(golfers, selected, scores, priors, csrf)
         )
+    targets = carried_averages(user["id"], scores, priors)
     rows = []
     for week in SEASON_WEEKS:
         current = scores.get((user["id"], week))
+        caption = week_caption(week, targets[week])
         if current is None:
             rows.append(
                 f'''<li>
   <form class="week" method="post" action="/score">
-    <span>Week {week}</span>
+    <span>{caption}</span>
     <input name="strokes" inputmode="numeric" placeholder="Score" aria-label="Week {week} score">
     <input type="hidden" name="csrf" value="{esc(csrf)}">
     <input type="hidden" name="week" value="{week}">
@@ -463,7 +513,7 @@ def enter_html(
             rows.append(
                 f'''<li>
   <div class="week posted">
-    <span>Week {week}</span>
+    <span>{caption}</span>
     <span class="posted-score">{current}</span>
     <span class="posted-note">Posted</span>
   </div>
@@ -472,7 +522,7 @@ def enter_html(
     return f'''<section class="score-list">
   <h3>{esc(user["name"])}</h3>
   <h3>This year</h3>
-  <p class="note">Enter the gross score for a week that is still open. A score at the average you carried in, or lower, is worth a point. A posted score stays until the admin changes it.</p>
+  <p class="note">Enter the gross score for a week that is still open. The number under the week is your average for that week. A late score uses that average, even if your average has changed. A posted score stays until the admin changes it.</p>
   <ol>{"".join(rows)}</ol>
 </section>'''
 
