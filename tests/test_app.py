@@ -8,7 +8,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
-from app import App, join_url
+from app import App, averages_html, board_html, join_url
+from scoring import standings
 from qr import matrix, svg
 from store import League
 
@@ -293,6 +294,11 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("127.0.0.1", local_page)
         _status, home = client.follow("GET", "/")
         self.assertIn('href="/join-code"', home)
+        self.assertIn('href="/averages"', home)
+        status, averages = client.follow("GET", "/averages")
+        self.assertEqual(status, 200)
+        self.assertIn("No golfer has joined yet", averages)
+        self.assertNotIn('class="wkavg"', home)
         _status, login = client.follow("GET", "/login")
         self.assertIn('href="/join-code"', login)
 
@@ -316,6 +322,22 @@ class PageTests(unittest.TestCase):
             status, body = client.body(path)
             self.assertEqual(status, 200, path)
             self.assertTrue(body.startswith(b"\x89PNG"), path)
+
+
+class AveragePageTests(unittest.TestCase):
+    def test_the_card_shows_only_the_score(self):
+        players = [{"id": 1, "name": "Bea"}]
+        priors = {(1, slot): 79 + slot for slot in range(1, 11)}
+        scores = {(1, week): 70 for week in range(2, 12)}
+        scores[(1, 1)] = 84
+        rows = standings(players, scores, priors)
+        card = board_html(rows, None, 1)
+        averages = averages_html(rows)
+        self.assertIn('<span class="wk">1</span><span class="score best met">84</span>', card)
+        self.assertNotIn("wkavg", card)
+        self.assertIn('class="score met">84.5</span>', averages)
+        self.assertNotIn(">84</span>", averages)
+        self.assertIn("Current average 70.0", averages)
 
 
 if __name__ == "__main__":

@@ -305,16 +305,6 @@ ol.weeks li.aside span.score {
   text-decoration: line-through;
 }
 
-ol.weeks .wkavg {
-  display: block;
-  margin-top: 1px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 400;
-  line-height: 1.1;
-  text-decoration: none;
-}
-
 ol.weeks li.counts span.score.best,
 ol.weeks li.aside span.score.best { color: var(--best); }
 
@@ -409,7 +399,7 @@ button.save, button.primary {
 
 .score-list .week {
   display: grid;
-  grid-template-columns: 4.6rem 1fr auto;
+  grid-template-columns: 72px 1fr auto;
   gap: 8px;
   align-items: center;
   padding: 8px 0;
@@ -426,13 +416,7 @@ button.save, button.primary {
   text-align: right;
 }
 
-.score-list .wkavg {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.15;
-}
+
 
 .score-list input {
   margin: 0;
